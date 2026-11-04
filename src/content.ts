@@ -40,7 +40,7 @@ export const sections: Section[] = [
     object: "The Office",
     title: "Main work",
     blurb: "What I ship at work",
-    chips: ["Lyra", "Chakra Labs"],
+    chips: ["Lyra", "Chakra Labs", "Led up to 13"],
     color: "#f2c94c",
   },
   {
@@ -84,24 +84,26 @@ export const sections: Section[] = [
 export const work: Entry[] = [
   {
     title: "Lyra",
-    role: "Forward Deployed Engineer",
-    period: "Nov 2025 → now",
-    tags: ["TypeScript", "Python", "Next.js"],
+    role: "Forward Deployed Engineer · Manager",
+    period: "Dec 2024 → now",
+    tags: ["Leadership", "TypeScript", "Python", "Next.js"],
     points: [
       "Lyra places engineers inside fast-moving startups. As a Forward Deployed Engineer I join a client's team, ship in their codebase and own features end to end.",
-      "Joined as a Junior Forward Deployed Engineer in Dec 2024 and was promoted in Nov 2025.",
-      "TODO: one line on the impact you're proudest of.",
+      "Joined as a Junior Forward Deployed Engineer in Dec 2024 and was promoted to manager in Nov 2025, starting with a team of 5 and leading 12–13 people at the peak.",
+      "I still ship every day while managing: planning the work, reviewing code and keeping the team unblocked.",
     ],
   },
   {
     title: "Chakra Labs",
     role: "Software Engineer (contract, via Lyra)",
     period: "Dec 2024 → now",
-    tags: ["Next.js", "TypeScript", "Full-stack"],
+    tags: ["Next.js", "TypeScript", "Python", "Playwright", "AI agents"],
     points: [
-      "Full-stack web development, remote.",
-      "TODO: what you build there, in one or two lines.",
-      "TODO: a result or number (users, tasks, time saved).",
+      "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases.",
+      "Started on their data platform: a SQL workspace with charts, a marketplace for sharing datasets, and database sync, plus a full design refresh.",
+      "Built browser extensions and the web apps behind them for collecting AI training data: screen and page recording for contributors, and the review tools that check every submission.",
+      "Since late 2025, building high-fidelity clones of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
+      "Also writing safety benchmarks that check whether agents can be tricked into risky actions, such as following instructions hidden in the data they read.",
     ],
   },
 ];
