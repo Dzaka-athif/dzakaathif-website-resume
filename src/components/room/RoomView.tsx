@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sections, type SectionId } from "@/content";
 import { SectionContent } from "@/components/SectionContent";
-import { RoomScene } from "./RoomScene";
+import { RoomScene, type SceneMode } from "./RoomScene";
 
 function hasWebGL() {
   try {
@@ -14,11 +14,14 @@ function hasWebGL() {
 }
 
 type Props = {
-  initialSection?: SectionId | null;
+  /** attract = landing-page background, play = walking around */
+  mode: SceneMode;
+  active: SectionId | null;
+  setActive: (next: SectionId | null | ((cur: SectionId | null) => SectionId | null)) => void;
   onExit: () => void;
 };
 
-export default function RoomView({ initialSection = null, onExit }: Props) {
+export default function RoomView({ mode, active, setActive, onExit }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<RoomScene | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -28,13 +31,13 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
   const [hovered, setHovered] = useState<SectionId | null>(null);
   const [near, setNear] = useState<SectionId | null>(null);
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
-  const [active, setActive] = useState<SectionId | null>(initialSection);
   const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
   // ssr: false, so the DOM is available here
   const [failed, setFailed] = useState(() => !hasWebGL());
+  const playing = mode === "play";
 
-  // Create / destroy the three.js scene
+  // Create / destroy the three.js scene (once; it lives behind the landing page)
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount || failed) return;
@@ -73,20 +76,23 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
       scene.dispose();
       sceneRef.current = null;
     };
-  }, [failed]);
+  }, [failed, setActive]);
 
-  // Move the camera whenever the open section changes
+  // Background ↔ walking, and fly to whichever section is open
   useEffect(() => {
-    if (!ready) return;
+    const scene = sceneRef.current;
+    if (!ready || !scene) return;
+    scene.setMode(mode);
+    if (mode !== "play") return;
     const wide = window.innerWidth >= 768;
-    sceneRef.current?.focus(active, wide ? { x: 0.2, y: 0 } : { x: 0, y: -0.18 });
-  }, [active, ready]);
+    scene.focus(active, wide ? { x: 0.2, y: 0 } : { x: 0, y: -0.18 });
+  }, [mode, active, ready]);
 
   // Enter uses whatever the person is standing next to (or closes the open panel)
   const interact = useCallback(() => {
     if (active) setActive(null);
     else if (nearRef.current) setActive(nearRef.current);
-  }, [active]);
+  }, [active, setActive]);
 
   const onKey = useCallback(
     (e: KeyboardEvent) => {
@@ -108,183 +114,185 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
       const s = sections.find((x) => x.key === e.key);
       if (s) setActive((cur) => (cur === s.id ? null : s.id));
     },
-    [active, onExit, interact],
+    [active, onExit, interact, setActive],
   );
 
   useEffect(() => {
+    if (!playing) return;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onKey]);
+  }, [onKey, playing]);
 
-  // Lock page scroll while the room is open
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
-
-  const activeSection = sections.find((s) => s.id === active);
-  const hoveredSection = sections.find((s) => s.id === hovered);
+  const activeSection = playing ? sections.find((s) => s.id === active) : undefined;
+  const hoveredSection = playing ? sections.find((s) => s.id === hovered) : undefined;
 
   return (
-    <div className="fixed inset-0 z-50 bg-night" role="dialog" aria-modal="true" aria-label="Dzaka's house">
-      <div ref={mountRef} className="absolute inset-0" />
-
-      {/* HUD */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4">
-        <div>
-          <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S HOUSE</p>
-          <p className="mt-2 hidden text-ink-dim sm:block">arrows / WASD to walk · enter to use · drag to look</p>
-        </div>
-        <button
-          onClick={onExit}
-          className="pixel-btn pointer-events-auto bg-ink px-3 py-2 font-pixel text-[10px] text-night"
-        >
-          EXIT <span className="opacity-60">[ESC]</span>
-        </button>
-      </div>
-
-      {/* "Press Enter" prompt above the person's head */}
+    <>
+      {/* The house. Behind everything on the landing page, interactive once you enter. */}
       <div
-        ref={promptRef}
-        className="pointer-events-none fixed left-0 top-0 z-10 transition-opacity"
-        style={{ opacity: near && !activeSection ? 1 : 0 }}
-      >
-        {near && (
-          <div className="pixel-box flex items-center gap-2 whitespace-nowrap bg-panel px-2 py-1.5">
-            <span className="bg-ink px-1.5 font-pixel text-[9px] text-night">{touch ? "A" : "ENTER"}</span>
-            <span className="font-pixel text-[9px]" style={{ color: sections.find((s) => s.id === near)?.color }}>
-              {sections.find((s) => s.id === near)?.object.toUpperCase()}
-            </span>
-          </div>
-        )}
-      </div>
+        ref={mountRef}
+        aria-hidden={!playing}
+        className={`fixed inset-0 transition-opacity duration-700 ${playing ? "z-40" : "pointer-events-none z-0"}`}
+        style={{ opacity: ready ? 1 : 0 }}
+      />
 
-      {/* On-screen controls for touch devices */}
-      {touch && ready && !activeSection && (
-        <div className="absolute inset-x-0 bottom-20 flex items-end justify-between px-4">
-          <div className="grid grid-cols-3 gap-1" aria-label="Walk">
-            {(
-              [
-                ["up", "▲", "col-start-2"],
-                ["left", "◀", "col-start-1 row-start-2"],
-                ["down", "▼", "col-start-2 row-start-2"],
-                ["right", "▶", "col-start-3 row-start-2"],
-              ] as const
-            ).map(([dir, label, pos]) => (
-              <button
-                key={dir}
-                aria-label={`Walk ${dir}`}
-                className={`pixel-box h-12 w-12 select-none bg-panel/90 text-ink ${pos}`}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  sceneRef.current?.setHeld(dir, true);
-                }}
-                onPointerUp={() => sceneRef.current?.setHeld(dir, false)}
-                onPointerCancel={() => sceneRef.current?.setHeld(dir, false)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={interact}
-            className="pixel-btn h-16 w-16 rounded-full bg-gold font-pixel text-sm text-night"
-            aria-label="Use"
-          >
-            A
-          </button>
-        </div>
-      )}
-
-      {/* Hover label */}
-      <div
-        ref={tipRef}
-        className="pointer-events-none fixed left-0 top-0 z-10 hidden md:block"
-        style={{ opacity: hoveredSection && !activeSection ? 1 : 0 }}
-      >
-        {hoveredSection && (
-          <div className="pixel-box bg-panel px-3 py-2">
-            <p className="font-pixel text-[10px]" style={{ color: hoveredSection.color }}>
-              {hoveredSection.key} · {hoveredSection.object.toUpperCase()}
-            </p>
-            <p className="mt-1 text-ink">{hoveredSection.blurb}</p>
-          </div>
-        )}
-      </div>
-
-      {/* Hotbar */}
-      <nav
-        className={`absolute inset-x-0 bottom-0 flex justify-center gap-2 p-3 sm:gap-3 sm:p-4 ${
-          activeSection ? "max-md:hidden md:justify-start md:pl-4 md:pr-[470px]" : ""
-        }`}
-        aria-label="Rooms"
-      >
-        {sections.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => setActive((cur) => (cur === s.id ? null : s.id))}
-            className={`pixel-box flex items-center gap-2 bg-panel px-2 py-2 text-left sm:px-3 ${
-              active === s.id ? "outline-2 outline-offset-2" : ""
-            }`}
-            style={{ outlineColor: s.color }}
-          >
-            <span className="bg-ink px-1.5 font-pixel text-[10px] text-night">{s.key}</span>
-            <span className="hidden font-pixel text-[9px] sm:inline lg:text-[10px]" style={{ color: s.color }}>
-              {s.title.toUpperCase()}
-            </span>
-          </button>
-        ))}
-      </nav>
-
-      {/* Section panel */}
-      {activeSection && (
-        <aside
-          className="pixel-box absolute inset-x-2 bottom-2 max-h-[58vh] overflow-y-auto bg-panel/95 p-4 md:inset-x-auto md:bottom-4 md:right-4 md:top-20 md:max-h-none md:w-[440px]"
-          aria-label={activeSection.title}
-        >
-          <div className="mb-4 flex items-start justify-between gap-3">
+      {playing && (
+        <div className="fixed inset-0 z-50 pointer-events-none" role="dialog" aria-modal="true" aria-label="Dzaka's house">
+          {/* HUD */}
+          <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4">
             <div>
-              <p className="font-pixel text-[10px]" style={{ color: activeSection.color }}>
-                {activeSection.key} · {activeSection.object.toUpperCase()}
-              </p>
-              <h3 className="mt-2 font-pixel text-base leading-relaxed">{activeSection.title}</h3>
+              <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S HOUSE</p>
+              <p className="mt-2 hidden text-ink-dim sm:block">arrows / WASD to walk · enter to use · drag to look</p>
             </div>
             <button
-              onClick={() => setActive(null)}
-              className="pixel-btn bg-ink px-2 py-1 font-pixel text-[10px] text-night"
-              aria-label="Close panel"
+              onClick={onExit}
+              className="pixel-btn pointer-events-auto bg-ink px-3 py-2 font-pixel text-[10px] text-night"
             >
-              ✕
+              EXIT <span className="opacity-60">[ESC]</span>
             </button>
           </div>
-          <SectionContent id={activeSection.id} />
-        </aside>
-      )}
 
-      {/* Loading / error */}
-      {(!ready || failed) && (
-        <div className="absolute inset-0 grid place-items-center bg-night">
-          {failed ? (
-            <div className="max-w-sm p-6 text-center">
-              <p className="font-pixel text-xs leading-relaxed text-gold">THE HOUSE WOULDN&apos;T LOAD</p>
-              <p className="mt-4 text-ink-dim">Your browser may not support WebGL. Everything is on the main page too.</p>
-              <button onClick={onExit} className="pixel-btn mt-6 bg-gold px-4 py-2 font-pixel text-xs text-night">
-                BACK
+          {/* "Press Enter" prompt above the person's head */}
+          <div
+            ref={promptRef}
+            className="fixed left-0 top-0 z-10 transition-opacity"
+            style={{ opacity: near && !activeSection && ready ? 1 : 0 }}
+          >
+            {near && (
+              <div className="pixel-box flex items-center gap-2 whitespace-nowrap bg-panel px-2 py-1.5">
+                <span className="bg-ink px-1.5 font-pixel text-[9px] text-night">{touch ? "A" : "ENTER"}</span>
+                <span className="font-pixel text-[9px]" style={{ color: sections.find((s) => s.id === near)?.color }}>
+                  {sections.find((s) => s.id === near)?.object.toUpperCase()}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* On-screen controls for touch devices */}
+          {touch && ready && !activeSection && (
+            <div className="pointer-events-auto absolute inset-x-0 bottom-20 flex items-end justify-between px-4">
+              <div className="grid grid-cols-3 gap-1" aria-label="Walk">
+                {(
+                  [
+                    ["up", "▲", "col-start-2"],
+                    ["left", "◀", "col-start-1 row-start-2"],
+                    ["down", "▼", "col-start-2 row-start-2"],
+                    ["right", "▶", "col-start-3 row-start-2"],
+                  ] as const
+                ).map(([dir, label, pos]) => (
+                  <button
+                    key={dir}
+                    aria-label={`Walk ${dir}`}
+                    className={`pixel-box h-12 w-12 select-none bg-panel/90 text-ink ${pos}`}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      sceneRef.current?.setHeld(dir, true);
+                    }}
+                    onPointerUp={() => sceneRef.current?.setHeld(dir, false)}
+                    onPointerCancel={() => sceneRef.current?.setHeld(dir, false)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={interact}
+                className="pixel-btn h-16 w-16 rounded-full bg-gold font-pixel text-sm text-night"
+                aria-label="Use"
+              >
+                A
               </button>
             </div>
-          ) : (
-            <div className="w-64 text-center">
-              <p className="font-pixel text-xs text-ink">TIDYING UP…</p>
-              <div className="pixel-box mt-4 h-5 bg-night-2 p-0.5">
-                <div className="h-full bg-gold transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+          )}
+
+          {/* Hover label */}
+          <div
+            ref={tipRef}
+            className="fixed left-0 top-0 z-10 hidden md:block"
+            style={{ opacity: hoveredSection && !activeSection ? 1 : 0 }}
+          >
+            {hoveredSection && (
+              <div className="pixel-box bg-panel px-3 py-2">
+                <p className="font-pixel text-[10px]" style={{ color: hoveredSection.color }}>
+                  {hoveredSection.key} · {hoveredSection.object.toUpperCase()}
+                </p>
+                <p className="mt-1 text-ink">{hoveredSection.blurb}</p>
               </div>
+            )}
+          </div>
+
+          {/* Hotbar */}
+          <nav
+            className={`pointer-events-auto absolute inset-x-0 bottom-0 flex justify-center gap-2 p-3 sm:gap-3 sm:p-4 ${
+              activeSection ? "max-md:hidden md:justify-start md:pl-4 md:pr-[470px]" : ""
+            }`}
+            aria-label="Rooms"
+          >
+            {sections.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setActive((cur) => (cur === s.id ? null : s.id))}
+                className={`pixel-box flex items-center gap-2 bg-panel px-2 py-2 text-left sm:px-3 ${
+                  active === s.id ? "outline-2 outline-offset-2" : ""
+                }`}
+                style={{ outlineColor: s.color }}
+              >
+                <span className="bg-ink px-1.5 font-pixel text-[10px] text-night">{s.key}</span>
+                <span className="hidden font-pixel text-[9px] sm:inline lg:text-[10px]" style={{ color: s.color }}>
+                  {s.title.toUpperCase()}
+                </span>
+              </button>
+            ))}
+          </nav>
+
+          {/* Section panel */}
+          {activeSection && (
+            <aside
+              className="pixel-box pointer-events-auto absolute inset-x-2 bottom-2 max-h-[58vh] overflow-y-auto bg-panel/95 p-4 md:inset-x-auto md:bottom-4 md:right-4 md:top-20 md:max-h-none md:w-[440px]"
+              aria-label={activeSection.title}
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-pixel text-[10px]" style={{ color: activeSection.color }}>
+                    {activeSection.key} · {activeSection.object.toUpperCase()}
+                  </p>
+                  <h3 className="mt-2 font-pixel text-base leading-relaxed">{activeSection.title}</h3>
+                </div>
+                <button
+                  onClick={() => setActive(null)}
+                  className="pixel-btn bg-ink px-2 py-1 font-pixel text-[10px] text-night"
+                  aria-label="Close panel"
+                >
+                  ✕
+                </button>
+              </div>
+              <SectionContent id={activeSection.id} />
+            </aside>
+          )}
+
+          {/* Still loading, or no WebGL */}
+          {(!ready || failed) && (
+            <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-night">
+              {failed ? (
+                <div className="max-w-sm p-6 text-center">
+                  <p className="font-pixel text-xs leading-relaxed text-gold">THE HOUSE WOULDN&apos;T LOAD</p>
+                  <p className="mt-4 text-ink-dim">Your browser may not support WebGL. Everything is on the page version too.</p>
+                  <button onClick={onExit} className="pixel-btn mt-6 bg-gold px-4 py-2 font-pixel text-xs text-night">
+                    BACK
+                  </button>
+                </div>
+              ) : (
+                <div className="w-64 text-center">
+                  <p className="font-pixel text-xs text-ink">TIDYING UP…</p>
+                  <div className="pixel-box mt-4 h-5 bg-night-2 p-0.5">
+                    <div className="h-full bg-gold transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

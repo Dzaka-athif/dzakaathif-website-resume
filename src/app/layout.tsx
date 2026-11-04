@@ -32,12 +32,13 @@ export const viewport: Viewport = {
   themeColor: "#0b1020",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children, modal }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${pressStart.variable} ${pixelify.variable} h-full`}>
       <body className="min-h-full">
         <div className="starfield" aria-hidden />
         {children}
+        {modal}
       </body>
     </html>
   );

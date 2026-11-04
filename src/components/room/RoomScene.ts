@@ -188,6 +188,10 @@ type Tween = {
 const HOME_TARGET = new THREE.Vector3(0, 0.3, 0);
 const CAMERA_DIR = new THREE.Vector3(1, 0.82, 1).normalize();
 const FOLLOW_ZOOM = 1.8;
+const ATTRACT_ZOOM = 1.05;
+const ATTRACT_POLAR = Math.acos(CAMERA_DIR.y);
+
+export type SceneMode = "attract" | "play";
 const FOCUS_ZOOM = 2.6;
 
 // Walkable floor (inside the outer walls, short of the open front edges)
@@ -237,6 +241,7 @@ export class RoomScene {
   private hovered: SectionId | null = null;
   private focused: SectionId | null = null;
   private following = false;
+  private mode: SceneMode = "attract";
   private tween: Tween | null = null;
   private raf = 0;
   private resizeObserver: ResizeObserver;
@@ -289,6 +294,9 @@ export class RoomScene {
     this.controls.minZoom = 0.8;
     this.controls.maxZoom = 4;
     this.controls.rotateSpeed = 0.6;
+    this.controls.enabled = false; // starts as the landing-page background
+    this.camera.zoom = ATTRACT_ZOOM;
+    this.camera.updateProjectionMatrix();
 
     this.composer = new EffectComposer(this.renderer);
     this.pixelPass = new RenderPixelatedPass(this.pixelSizeFor(w), this.scene, this.camera, {
@@ -441,8 +449,8 @@ export class RoomScene {
     const face = box(HEAD, HEAD, HEAD, skin);
     const hairTop = box(HEAD + 0.02, 0.05, HEAD + 0.02, hair);
     hairTop.position.y = HEAD / 2;
-    const hairBack = box(HEAD + 0.02, HEAD * 0.7, 0.04, hair);
-    hairBack.position.set(0, HEAD * 0.12, -HEAD / 2 - 0.005);
+    const hairBack = box(HEAD + 0.02, HEAD * 0.45, 0.035, hair);
+    hairBack.position.set(0, HEAD * 0.26, -HEAD / 2 - 0.005);
     const eyeL = box(0.025, 0.035, 0.01, eye);
     eyeL.position.set(-0.04, 0.01, HEAD / 2 + 0.003);
     const eyeR = eyeL.clone();
@@ -605,7 +613,7 @@ export class RoomScene {
 
   private onKeyDown = (e: KeyboardEvent) => {
     const dir = KEY_DIRS[e.key];
-    if (!dir) return;
+    if (!dir || this.mode !== "play") return;
     if (e.key.startsWith("Arrow")) e.preventDefault();
     this.held.add(dir);
   };
@@ -619,7 +627,7 @@ export class RoomScene {
 
   /** For on-screen arrow buttons on touch devices. */
   setHeld(dir: Dir, down: boolean) {
-    if (down) this.held.add(dir);
+    if (down && this.mode === "play") this.held.add(dir);
     else this.held.delete(dir);
   }
 
@@ -697,6 +705,7 @@ export class RoomScene {
   }
 
   private pick(): SectionId | null {
+    if (this.mode !== "play") return null;
     if (Math.abs(this.pointer.x) > 1 || Math.abs(this.pointer.y) > 1) return null;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hit = this.raycaster.intersectObjects(this.interactive, false)[0];
@@ -748,6 +757,36 @@ export class RoomScene {
       start: performance.now(),
       duration: this.reducedMotion ? 1 : duration,
     };
+  }
+
+  /** attract = slowly drifting landing-page background; play = zoom in on the person and follow them. */
+  setMode(mode: SceneMode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.held.clear();
+    this.focused = null;
+    this.markers.forEach((m) => (m.visible = true));
+    if (mode === "play") {
+      this.controls.enabled = true;
+      this.following = true;
+      this.tweenTo(this.playerTarget(), FOLLOW_ZOOM, 1100);
+    } else {
+      this.controls.enabled = false;
+      this.following = false;
+      this.tweenTo(HOME_TARGET.clone(), ATTRACT_ZOOM, 1100);
+    }
+  }
+
+  /** Background mode: sway gently around the house. */
+  private drift(t: number, dt: number) {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+    const theta = Math.PI / 4 + (this.reducedMotion ? 0 : Math.sin(t * 0.12) * 0.3);
+    const k = 1 - Math.exp(-dt * 2);
+    sph.theta += (theta - sph.theta) * k;
+    sph.phi += (ATTRACT_POLAR - sph.phi) * k;
+    this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+    this.camera.lookAt(this.controls.target);
   }
 
   /** Fly to a section (or back to the person / the whole house).
@@ -814,7 +853,8 @@ export class RoomScene {
       const goal = this.playerTarget();
       this.setTarget(this.controls.target.clone().lerp(goal, 1 - Math.exp(-dt * 6)));
     }
-    this.controls.update();
+    if (this.mode === "attract") this.drift(t, dt);
+    else this.controls.update();
 
     if (!this.reducedMotion) {
       this.markers.forEach((m, key) => {

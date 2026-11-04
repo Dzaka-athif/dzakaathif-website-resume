@@ -57,6 +57,12 @@ body {
   animation: twinkle 6s steps(3) infinite;
 }
 
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes twinkle {
   50% {
     opacity: 0.85;
