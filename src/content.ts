@@ -91,12 +91,12 @@ export const sections: Section[] = [
 export const work: Entry[] = [
   {
     title: "Lyra",
-    role: "Forward Deployed Engineer · Manager",
+    role: "Forward Deployed Engineer",
     period: "Dec 2024 → now",
     tags: ["Leadership", "TypeScript", "Python", "Next.js"],
     points: [
       "Lyra places engineers inside fast-moving startups. As a Forward Deployed Engineer I join a client's team, ship in their codebase and own features end to end.",
-      "Joined as a Junior Forward Deployed Engineer in Dec 2024 and was promoted to manager in Nov 2025, starting with a team of 5 and leading 12–13 people at the peak.",
+      "Joined as a Junior Forward Deployed Engineer in Dec 2024. In Nov 2025 I took on management too, starting with a team of 5 and leading 12–13 people at the peak.",
       "I still ship every day while managing: planning the work, reviewing code and keeping the team unblocked.",
     ],
   },
