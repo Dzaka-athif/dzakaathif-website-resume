@@ -21,12 +21,12 @@ export type Entry = {
   link?: string;
 };
 
-export type SectionId = "work" | "projects" | "personal" | "contact";
+export type SectionId = "work" | "projects" | "personal" | "contact" | "hobby";
 
 export type Section = {
   id: SectionId;
   key: string; // keyboard shortcut / card number
-  object: string; // the thing in the room
+  object: string; // where it lives in the house
   title: string;
   blurb: string;
   chips: string[];
@@ -37,7 +37,7 @@ export const sections: Section[] = [
   {
     id: "work",
     key: "1",
-    object: "The Desk",
+    object: "The Office",
     title: "Main work",
     blurb: "What I ship at work",
     chips: ["Lyra", "Chakra Labs"],
@@ -46,7 +46,7 @@ export const sections: Section[] = [
   {
     id: "projects",
     key: "2",
-    object: "The Bookshelf",
+    object: "The Garage",
     title: "Side projects",
     blurb: "Things I build after hours",
     chips: ["Honours thesis", "7 builds"],
@@ -55,8 +55,8 @@ export const sections: Section[] = [
   {
     id: "personal",
     key: "3",
-    object: "The Bed",
-    title: "Personal",
+    object: "The Bedroom",
+    title: "About me",
     blurb: "Who I am",
     chips: ["USYD", "1st Class Honours"],
     color: "#7fd1f0",
@@ -69,6 +69,15 @@ export const sections: Section[] = [
     blurb: "Talk to me",
     chips: ["Email", "GitHub", "LinkedIn"],
     color: "#8fe388",
+  },
+  {
+    id: "hobby",
+    key: "5",
+    object: "The Home Gym",
+    title: "Hobbies",
+    blurb: "Off the clock",
+    chips: ["Sydney Run Club", "Gym"],
+    color: "#c79bf2",
   },
 ];
 
@@ -116,8 +125,8 @@ export const projects: Entry[] = [
     period: "Nov 2026",
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
-      "The site you're on: a one-room diorama rendered with three.js at low resolution, with edge outlines and an ordered dither so it reads as pixel art.",
-      "Walk around with the arrow keys and press Enter to open things. Furniture from Kenney's CC0 Furniture Kit.",
+      "The site you're on: a four-room house diorama rendered with three.js at low resolution, with edge outlines and an ordered dither so it reads as pixel art.",
+      "Walk around the house with the arrow keys and press Enter to open things. Furniture from Kenney's CC0 Furniture Kit; the car and gym gear are hand-built.",
     ],
   },
   {
@@ -180,7 +189,7 @@ export const projects: Entry[] = [
 export const personal = {
   about: [
     "I'm a software engineer in Sydney who likes solving real-world problems with code. I mostly work in Next.js and TypeScript, and I enjoy building efficient, scalable things with good people.",
-    "Outside work you'll find me with the Sydney Run Club. TODO: anything else you'd like people to know.",
+    "TODO: anything else you'd like people to know (where you're from, what you're into).",
   ],
   education: {
     school: "University of Sydney",
@@ -190,3 +199,19 @@ export const personal = {
   },
   skills: ["Next.js", "TypeScript", "Python", "C", "Java", "PostgreSQL", "Machine learning", "OOP & SOLID", "Data structures"],
 };
+
+export const hobbies: Entry[] = [
+  {
+    title: "Running",
+    role: "Sydney Run Club",
+    period: "TODO: since…",
+    tags: ["Running"],
+    points: ["Regular with the Sydney Run Club.", "TODO: favourite route, a race you've done, or a PB."],
+  },
+  {
+    title: "Lifting",
+    period: "TODO",
+    tags: ["Gym", "Strength"],
+    points: ["TODO: what you train and a lift you're proud of."],
+  },
+];

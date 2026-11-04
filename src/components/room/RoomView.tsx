@@ -129,13 +129,13 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
   const hoveredSection = sections.find((s) => s.id === hovered);
 
   return (
-    <div className="fixed inset-0 z-50 bg-night" role="dialog" aria-modal="true" aria-label="Dzaka's room">
+    <div className="fixed inset-0 z-50 bg-night" role="dialog" aria-modal="true" aria-label="Dzaka's house">
       <div ref={mountRef} className="absolute inset-0" />
 
       {/* HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4">
         <div>
-          <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S ROOM</p>
+          <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S HOUSE</p>
           <p className="mt-2 hidden text-ink-dim sm:block">arrows / WASD to walk · enter to use · drag to look</p>
         </div>
         <button
@@ -220,7 +220,7 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
         className={`absolute inset-x-0 bottom-0 flex justify-center gap-2 p-3 sm:gap-3 sm:p-4 ${
           activeSection ? "max-md:hidden md:justify-start md:pl-4 md:pr-[470px]" : ""
         }`}
-        aria-label="Room objects"
+        aria-label="Rooms"
       >
         {sections.map((s) => (
           <button
@@ -232,7 +232,7 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
             style={{ outlineColor: s.color }}
           >
             <span className="bg-ink px-1.5 font-pixel text-[10px] text-night">{s.key}</span>
-            <span className="font-pixel text-[9px] sm:text-[10px]" style={{ color: s.color }}>
+            <span className="hidden font-pixel text-[9px] sm:inline lg:text-[10px]" style={{ color: s.color }}>
               {s.title.toUpperCase()}
             </span>
           </button>
@@ -269,7 +269,7 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
         <div className="absolute inset-0 grid place-items-center bg-night">
           {failed ? (
             <div className="max-w-sm p-6 text-center">
-              <p className="font-pixel text-xs leading-relaxed text-gold">THE ROOM WOULDN&apos;T LOAD</p>
+              <p className="font-pixel text-xs leading-relaxed text-gold">THE HOUSE WOULDN&apos;T LOAD</p>
               <p className="mt-4 text-ink-dim">Your browser may not support WebGL. Everything is on the main page too.</p>
               <button onClick={onExit} className="pixel-btn mt-6 bg-gold px-4 py-2 font-pixel text-xs text-night">
                 BACK

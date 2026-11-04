@@ -21,20 +21,17 @@ const art: Record<SectionId, { rows: string[]; palette: Record<string, string> }
   },
   projects: {
     rows: [
-      "##############",
-      "#rrbbgy#yybrr#",
-      "#rrbbgy#yybrr#",
-      "#rrbbgy#yybrr#",
-      "##############",
-      "#gyyrb#bbgg..#",
-      "#gyyrb#bbggp.#",
-      "#gyyrb#bbggpp#",
-      "##############",
-      "#..ppp#rrbbyy#",
-      "#.pppp#rrbbyy#",
-      "##############",
+      ".....#######....",
+      "....#oo#ooo##...",
+      "...#ooo#oooo##..",
+      ".##############.",
+      "#L#############r",
+      "################",
+      "#####kkk###kkk##",
+      ".....kwk...kwk..",
+      "......k.....k...",
     ],
-    palette: { "#": "$c", r: "#eb7a5a", b: "#7fd1f0", g: "#8fe388", y: "#f2c94c", p: "#c79bf2" },
+    palette: { "#": "$c", o: "#7fd1f0", L: "#fff1c4", r: "#ff4d4d", k: "#1a1a24", w: "#a9b0c9" },
   },
   personal: {
     rows: [
@@ -49,6 +46,17 @@ const art: Record<SectionId, { rows: string[]; palette: Record<string, string> }
       "##............##",
     ],
     palette: { "#": "$c", w: "#efe9dc", b: "#5b7bd6" },
+  },
+  hobby: {
+    rows: [
+      ".##..........##.",
+      "###..........###",
+      "####========####",
+      "####========####",
+      "###..........###",
+      ".##..........##.",
+    ],
+    palette: { "#": "$c", "=": "#a9b0c9" },
   },
   contact: {
     rows: [

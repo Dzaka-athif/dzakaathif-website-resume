@@ -6,68 +6,122 @@ import { RenderPixelatedPass } from "three/examples/jsm/postprocessing/RenderPix
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { sections, type SectionId } from "@/content";
+import { props, type PropName } from "./props";
 
 /* ------------------------------------------------------------------ */
-/* Room layout. Units are Kenney tiles (1 = one floor tile).            */
-/* The room spans x and z from -2.5 to 2.5; back wall at -z, left at -x. */
+/* House layout. Units are Kenney tiles (1 = one floor tile).           */
+/* The house spans x and z from -4 to 4; outer walls at -x and -z.      */
+/*                                                                      */
+/*        back (-z)                                                     */
+/*   ┌──────────┬──────────┐                                            */
+/*   │ BEDROOM  │  GARAGE  │   low inside walls with doorways between   */
+/*   ├──  ──────┼────  ────┤   bedroom↔office, office↔gym, gym↔garage   */
+/*   │  OFFICE     HOME GYM│                                            */
+/*   └──────────┴──────────┘  front (+z, +x) is open to the camera      */
 /* ------------------------------------------------------------------ */
 
 type Placement = {
-  m: string; // model file in /public/models (without .glb)
+  m?: string; // Kenney model in /public/models (without .glb)
+  prop?: PropName; // or a hand-built prop
   p: [number, number, number]; // bottom-centre position
   r?: number; // rotation around Y (radians)
   s?: number; // uniform scale
+  sy?: number; // extra vertical scale (low walls)
+  tint?: string; // recolour (floors)
   section?: SectionId;
+  walk?: boolean; // can be walked over (rugs, mats)
 };
 
 const F = 0.05; // top of the floor tiles
 const HALF_PI = Math.PI / 2;
 const DESK_TOP = F + 0.38;
+const HALF = 4; // half the house width
+const LOW_WALL = 0.42; // inside walls are scaled down so you can see over them
+const WALL_OFFSET = HALF + 0.045;
+
+const FLOOR_TINTS = {
+  bedroom: "#8f86b8",
+  office: undefined,
+  garage: "#8e9099",
+  gym: "#5f6478",
+};
 
 const furniture: Placement[] = [
-  // 1 · The desk → main work
-  { m: "desk", p: [1.3, F, -1.7], section: "work" },
-  { m: "computerScreen", p: [1.3, DESK_TOP, -1.84], section: "work" },
-  { m: "computerKeyboard", p: [1.28, DESK_TOP, -1.6], section: "work" },
-  { m: "computerMouse", p: [1.52, DESK_TOP, -1.6], section: "work" },
-  { m: "lampSquareTable", p: [0.99, DESK_TOP, -1.84], section: "work" },
-  { m: "chairDesk", p: [1.3, F, -1.12], r: Math.PI, section: "work" },
+  /* ---------- Bedroom (x<0, z<0): about me + say hello ---------- */
+  { m: "bedSingle", p: [-3.4, F, -3.36], s: 0.66, section: "personal" },
+  { m: "bear", p: [-3.4, F + 0.2, -3.72], s: 0.65, section: "personal" },
+  { m: "sideTable", p: [-2.3, F, -3.86], section: "contact" },
+  { m: "radio", p: [-2.3, F + 0.38, -3.86], section: "contact" },
+  { m: "bookcaseClosedDoors", p: [-0.3, F, -3.2], r: -HALF_PI },
+  { m: "rugRound", p: [-2.2, F, -2.0], walk: true },
+  { m: "lampRoundFloor", p: [-1.05, F, -3.75] },
+  { m: "pottedPlant", p: [-3.7, F, -0.4] },
 
-  // 2 · The bookshelf → side projects
-  { m: "bookcaseOpen", p: [-1.86, F, -0.05], r: HALF_PI, section: "projects" },
-  { m: "bookcaseOpen", p: [-1.86, F, 0.37], r: HALF_PI, section: "projects" },
-  { m: "books", p: [-1.86, F + 0.88, -0.07], r: HALF_PI, section: "projects" },
-  { m: "plantSmall1", p: [-1.86, F + 0.88, 0.39], section: "projects" },
+  /* ---------- Office (x<0, z>0): main work ---------- */
+  { m: "desk", p: [-3.7, F, 2.0], r: HALF_PI, section: "work" },
+  { m: "computerScreen", p: [-3.84, DESK_TOP, 2.0], r: HALF_PI, section: "work" },
+  { m: "computerKeyboard", p: [-3.6, DESK_TOP, 2.02], r: HALF_PI, section: "work" },
+  { m: "computerMouse", p: [-3.6, DESK_TOP, 1.78], r: HALF_PI, section: "work" },
+  { m: "lampSquareTable", p: [-3.84, DESK_TOP, 2.31], r: HALF_PI, section: "work" },
+  { m: "chairDesk", p: [-3.12, F, 2.0], r: -HALF_PI, section: "work" },
+  { m: "bookcaseOpen", p: [-3.0, F, 0.2] },
+  { m: "books", p: [-3.0, F + 0.88, 0.18] },
+  { m: "rugRectangle", p: [-2.1, F, 2.2], r: HALF_PI, walk: true },
+  { m: "loungeChair", p: [-1.0, F, 3.3], r: -2.4 },
+  { m: "coatRackStanding", p: [-3.75, F, 2.9] },
+  { m: "pottedPlant", p: [-0.3, F, 0.35] },
 
-  // 3 · The bed → personal
-  { m: "bedSingle", p: [-1.4, F, -1.36], s: 0.66, section: "personal" },
-  { m: "bear", p: [-1.4, F + 0.2, -1.72], s: 0.65, section: "personal" },
+  /* ---------- Garage (x>0, z<0): side projects ---------- */
+  { prop: "car", p: [2.5, F, -2.15], section: "projects" },
+  { m: "desk", p: [0.33, F, -2.0], r: HALF_PI, section: "projects" },
+  { m: "laptop", p: [0.36, DESK_TOP, -2.0], r: HALF_PI, section: "projects" },
+  { m: "chairDesk", p: [0.9, F, -2.0], r: -HALF_PI, section: "projects" },
+  { m: "washerDryerStacked", p: [0.3, F, -3.7], r: HALF_PI },
+  { m: "cardboardBoxClosed", p: [3.62, F, -0.4], r: 0.2 },
+  { m: "cardboardBoxClosed", p: [3.65, F, -0.85], r: -0.15 },
+  { m: "cardboardBoxOpen", p: [3.15, F, -0.35], r: 0.4 },
 
-  // 4 · The radio → contact
-  { m: "sideTable", p: [-1.8, F, 0.86], r: HALF_PI, section: "contact" },
-  { m: "radio", p: [-1.8, F + 0.38, 0.86], r: HALF_PI, section: "contact" },
-
-  // Decoration
-  { m: "rugRectangle", p: [0.3, F, 0.3] },
-  { m: "loungeChair", p: [1.15, F, 1.0], r: -2.4 },
-  { m: "pillow", p: [1.05, F + 0.22, 0.92], r: -2.4 },
-  { m: "lampRoundFloor", p: [1.62, F, 1.6] },
-  { m: "pottedPlant", p: [-0.4, F, -1.8] },
-  { m: "pottedPlant", p: [1.82, F, -1.8] },
-  { m: "cardboardBoxClosed", p: [1.72, F, -0.55], r: 0.35 },
+  /* ---------- Home gym (x>0, z>0): hobbies ---------- */
+  { prop: "treadmill", p: [3.4, F, 1.25], section: "hobby" },
+  { prop: "squatRack", p: [1.1, F, 3.35], section: "hobby" },
+  { prop: "weightBench", p: [2.45, F, 2.85], section: "hobby" },
+  { prop: "dumbbellRack", p: [2.85, F, 0.3], section: "hobby" },
+  { prop: "yogaMat", p: [1.35, F, 1.55], walk: true },
+  { m: "pottedPlant", p: [3.7, F, 3.7] },
 ];
 
-function shell(): Placement[] {
+/** Floors and walls. Returns the placements plus the inside-wall tiles (for collision). */
+function shell() {
   const out: Placement[] = [];
-  const tiles = [-1.5, -0.5, 0.5, 1.5];
-  for (const x of tiles) for (const z of tiles) out.push({ m: "floorFull", p: [x, 0, z] });
+  const insideWalls: Placement[] = [];
+  const tiles = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5];
+
   for (const x of tiles) {
-    out.push({ m: x === -0.5 || x === 0.5 ? "wallWindow" : "wall", p: [x, 0, -2.045] });
+    for (const z of tiles) {
+      const tint =
+        x < 0 && z < 0 ? FLOOR_TINTS.bedroom : x < 0 ? FLOOR_TINTS.office : z < 0 ? FLOOR_TINTS.garage : FLOOR_TINTS.gym;
+      out.push({ m: "floorFull", p: [x, 0, z], tint });
+    }
   }
+
+  // Outer walls (full height)
+  const back: Record<number, string> = { [-2.5]: "wallWindow", [-1.5]: "wallWindow", 2.5: "wallDoorwayWide" };
+  for (const x of tiles) out.push({ m: back[x] ?? "wall", p: [x, 0, -WALL_OFFSET] });
+  const left: Record<number, string> = { [-1.5]: "wallWindow", 2.5: "wallWindow", 3.5: "wallDoorway" };
+  for (const z of tiles) out.push({ m: left[z] ?? "wall", p: [-WALL_OFFSET, 0, z], r: HALF_PI });
+
+  // Inside walls (low), with doorway gaps
+  const gapsX0 = [1.5]; // office ↔ gym, along x = 0
+  const gapsZ0 = [-1.5, 1.5]; // bedroom ↔ office, garage ↔ gym, along z = 0
   for (const z of tiles) {
-    out.push({ m: z === 1.5 ? "wallDoorway" : "wall", p: [-2.045, 0, z], r: HALF_PI });
+    if (gapsX0.includes(z)) continue;
+    insideWalls.push({ m: "wall", p: [0, 0, z], r: HALF_PI, sy: LOW_WALL });
   }
-  return out;
+  for (const x of tiles) {
+    if (gapsZ0.includes(x)) continue;
+    insideWalls.push({ m: "wall", p: [x, 0, 0], sy: LOW_WALL });
+  }
+  return { out: [...out, ...insideWalls], insideWalls };
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,7 +171,7 @@ const DitherShader = {
 export type RoomCallbacks = {
   onHover?: (id: SectionId | null, x: number, y: number) => void;
   onSelect?: (id: SectionId) => void;
-  /** Fires every frame: the object the person is standing next to, and where their head is on screen. */
+  /** Fires every frame: the thing the person is standing next to, and where their head is on screen. */
   onNear?: (id: SectionId | null, x: number, y: number) => void;
   onProgress?: (fraction: number) => void;
   onReady?: () => void;
@@ -131,14 +185,16 @@ type Tween = {
   duration: number;
 };
 
-const HOME_TARGET = new THREE.Vector3(-0.1, 0.4, -0.1);
+const HOME_TARGET = new THREE.Vector3(0, 0.3, 0);
 const CAMERA_DIR = new THREE.Vector3(1, 0.82, 1).normalize();
+const FOLLOW_ZOOM = 1.8;
+const FOCUS_ZOOM = 2.6;
 
-// Walkable floor (inside the walls, short of the open front edges)
-const BOUNDS = { minX: -1.88, maxX: 1.9, minZ: -1.88, maxZ: 1.9 };
+// Walkable floor (inside the outer walls, short of the open front edges)
+const BOUNDS = { minX: -HALF + 0.12, maxX: HALF - 0.1, minZ: -HALF + 0.12, maxZ: HALF - 0.1 };
 const PLAYER_RADIUS = 0.12;
-const PLAYER_SPEED = 1.35;
-const REACH = 0.34; // how close you must stand to use something
+const PLAYER_SPEED = 1.7;
+const REACH = 0.36; // how close you must stand to use something
 const UP = new THREE.Vector3(0, 1, 0);
 
 type Rect = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -180,12 +236,13 @@ export class RoomScene {
   private markers = new Map<SectionId, THREE.Mesh>();
   private hovered: SectionId | null = null;
   private focused: SectionId | null = null;
+  private following = false;
   private tween: Tween | null = null;
   private raf = 0;
   private resizeObserver: ResizeObserver;
   private disposed = false;
   private reducedMotion: boolean;
-  private viewHeight = 5;
+  private viewHeight = 9;
   private clock = new THREE.Clock();
 
   // the person
@@ -216,8 +273,8 @@ export class RoomScene {
 
     this.scene.background = new THREE.Color("#0b1020");
 
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-    this.camera.position.copy(HOME_TARGET).addScaledVector(CAMERA_DIR, 30);
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 120);
+    this.camera.position.copy(HOME_TARGET).addScaledVector(CAMERA_DIR, 40);
     this.camera.lookAt(HOME_TARGET);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -230,7 +287,7 @@ export class RoomScene {
     this.controls.minPolarAngle = 0.55;
     this.controls.maxPolarAngle = 1.2;
     this.controls.minZoom = 0.8;
-    this.controls.maxZoom = 3.2;
+    this.controls.maxZoom = 4;
     this.controls.rotateSpeed = 0.6;
 
     this.composer = new EffectComposer(this.renderer);
@@ -249,10 +306,6 @@ export class RoomScene {
     this.addBase();
     this.addPlayer();
 
-    window.addEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("blur", this.onBlur);
-
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
 
@@ -261,6 +314,9 @@ export class RoomScene {
     el.addEventListener("pointerdown", this.onPointerDown);
     el.addEventListener("pointerup", this.onPointerUp);
     el.addEventListener("pointerleave", this.onPointerLeave);
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
 
     this.load().catch((err) => this.cb.onError?.(err));
     this.loop();
@@ -273,43 +329,43 @@ export class RoomScene {
   }
 
   private addLights() {
-    this.scene.add(new THREE.HemisphereLight("#8796e0", "#2b2440", 1.6));
+    this.scene.add(new THREE.HemisphereLight("#8796e0", "#2b2440", 1.5));
 
-    const moon = new THREE.DirectionalLight("#c3ccff", 1.6);
-    moon.position.set(5, 9, 6);
+    const moon = new THREE.DirectionalLight("#c3ccff", 1.5);
+    moon.position.set(8, 12, 9);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(1024, 1024);
+    moon.shadow.mapSize.set(2048, 2048);
     const s = moon.shadow.camera;
-    s.left = -3.5;
-    s.right = 3.5;
-    s.top = 3.5;
-    s.bottom = -3.5;
+    s.left = -6.5;
+    s.right = 6.5;
+    s.top = 6.5;
+    s.bottom = -6.5;
     s.near = 1;
-    s.far = 25;
+    s.far = 40;
     moon.shadow.bias = -0.002;
     this.scene.add(moon);
 
-    const deskLamp = new THREE.PointLight("#ffb46b", 0.6, 1.6, 1.8);
-    deskLamp.position.set(0.99, DESK_TOP + 0.3, -1.6);
-    this.scene.add(deskLamp);
-
-    const screenGlow = new THREE.PointLight("#8fd8ff", 0.8, 1.4, 1.6);
-    screenGlow.position.set(1.3, DESK_TOP + 0.2, -1.5);
-    this.scene.add(screenGlow);
-
-    const floorLamp = new THREE.PointLight("#ffc88a", 1.8, 3, 1.4);
-    floorLamp.position.set(1.62, F + 0.95, 1.6);
-    this.scene.add(floorLamp);
+    const point = (color: string, intensity: number, distance: number, x: number, y: number, z: number) => {
+      const l = new THREE.PointLight(color, intensity, distance, 1.5);
+      l.position.set(x, y, z);
+      this.scene.add(l);
+    };
+    point("#ffc88a", 1.6, 3.2, -1.05, F + 0.95, -3.75); // bedroom floor lamp
+    point("#ffb46b", 0.6, 1.6, -3.55, DESK_TOP + 0.3, 2.31); // office desk lamp
+    point("#8fd8ff", 0.8, 1.4, -3.45, DESK_TOP + 0.2, 2.0); // monitor glow
+    point("#ffe2b0", 1.0, 3.6, -1.8, 1.1, 2.0); // office ceiling
+    point("#dfe7ff", 1.4, 4.2, 2.0, 1.2, -2.0); // garage strip light
+    point("#ffd9a0", 1.3, 4.2, 2.0, 1.2, 2.0); // gym
   }
 
   private addStars() {
-    const count = 420;
+    const count = 520;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      // scatter on a big shell behind the room (away from the camera)
+      // scatter on a big shell behind the house (away from the camera)
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 - 0.25, Math.random() - 0.5).normalize();
       if (v.dot(CAMERA_DIR) > -0.05) v.addScaledVector(CAMERA_DIR, -2 * v.dot(CAMERA_DIR) - 0.3).normalize();
-      v.multiplyScalar(40);
+      v.multiplyScalar(55);
       pos.set([v.x, v.y, v.z], i * 3);
     }
     const geo = new THREE.BufferGeometry();
@@ -319,9 +375,9 @@ export class RoomScene {
   }
 
   private addBase() {
-    // A dark slab under the floor so the room reads as a floating diorama.
+    // A dark slab under the floor so the house reads as a floating diorama.
     const base = new THREE.Mesh(
-      new THREE.BoxGeometry(4.2, 0.35, 4.2),
+      new THREE.BoxGeometry(HALF * 2 + 0.2, 0.35, HALF * 2 + 0.2),
       new THREE.MeshStandardMaterial({ color: "#2a2346", roughness: 1 }),
     );
     base.position.set(-0.05, -0.175, -0.05);
@@ -394,15 +450,16 @@ export class RoomScene {
     head.add(face, hairTop, hairBack, eyeL, eyeR);
 
     this.player.add(legL, legR, torso, armL, armR, head);
-    this.player.position.set(0.25, F, 0.55);
+    this.player.position.set(-1.6, F, 1.4); // in the office, by the doorway to the gym
     this.player.rotation.y = Math.PI / 4; // facing the camera
     this.limbs = { legL, legR, armL, armR };
     this.scene.add(this.player);
   }
 
   private async load() {
-    const all = [...shell(), ...furniture];
-    const names = [...new Set(all.map((a) => a.m))];
+    const { out: shellItems, insideWalls } = shell();
+    const all = [...shellItems, ...furniture];
+    const names = [...new Set(all.flatMap((a) => (a.m ? [a.m] : [])))];
     const loader = new GLTFLoader();
     const cache = new Map<string, THREE.Object3D>();
     let done = 0;
@@ -417,21 +474,39 @@ export class RoomScene {
     );
     if (this.disposed) return;
 
+    const tinted = new Map<string, THREE.Material>();
+    const tintMaterial = (m: THREE.Material, colour: string) => {
+      const key = `${m.uuid}:${colour}`;
+      if (!tinted.has(key)) {
+        const c = m.clone();
+        if (c instanceof THREE.MeshStandardMaterial) c.color.set(colour);
+        tinted.set(key, c);
+      }
+      return tinted.get(key)!;
+    };
+
     for (const item of all) {
-      const src = cache.get(item.m);
-      if (!src) continue;
-      const obj = src.clone(true);
-      const box = new THREE.Box3().setFromObject(obj);
-      const c = box.getCenter(new THREE.Vector3());
-      obj.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+      let obj: THREE.Object3D;
+      if (item.prop) {
+        obj = props[item.prop]();
+      } else {
+        const src = item.m ? cache.get(item.m) : undefined;
+        if (!src) continue;
+        obj = src.clone(true);
+        const box = new THREE.Box3().setFromObject(obj);
+        const c = box.getCenter(new THREE.Vector3());
+        obj.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+      }
 
       const g = new THREE.Group();
       g.add(obj);
       g.position.set(...item.p);
       g.rotation.y = item.r ?? 0;
-      g.scale.setScalar(item.s ?? 1);
+      const s = item.s ?? 1;
+      g.scale.set(s, s * (item.sy ?? 1), s);
 
-      if (furniture.includes(item) && item.m !== "rugRectangle") {
+      const isStructure = !!item.m && (item.m.startsWith("wall") || item.m.startsWith("floor"));
+      if ((furniture.includes(item) && !item.walk) || insideWalls.includes(item)) {
         g.updateMatrixWorld(true);
         const b = new THREE.Box3().setFromObject(g);
         this.obstacles.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z });
@@ -439,11 +514,22 @@ export class RoomScene {
 
       g.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
-        o.castShadow = !item.m.startsWith("wall") && !item.m.startsWith("floor");
+        o.castShadow = !isStructure;
         o.receiveShadow = true;
+        if (item.tint) {
+          o.material = Array.isArray(o.material)
+            ? o.material.map((m) => tintMaterial(m, item.tint!))
+            : tintMaterial(o.material, item.tint);
+        }
         if (item.section) {
           // own materials so highlighting one object doesn't light up its twins
           o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.userData.baseEmissive = m.emissive.clone();
+              m.userData.baseIntensity = m.emissiveIntensity;
+            }
+          }
           o.userData.section = item.section;
           this.interactive.push(o);
           const list = this.sectionMeshes.get(item.section) ?? [];
@@ -461,7 +547,7 @@ export class RoomScene {
     });
     const wallH = new THREE.Box3().setFromObject(cache.get("wall")!).max.y;
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, wallH, 0.1), wallMat);
-    post.position.set(-2.045, wallH / 2, -2.045);
+    post.position.set(-WALL_OFFSET, wallH / 2, -WALL_OFFSET);
     post.receiveShadow = true;
     this.scene.add(post);
 
@@ -476,10 +562,10 @@ export class RoomScene {
       this.sectionRects.set(s.id, { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
 
       const marker = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.07),
+        new THREE.OctahedronGeometry(0.08),
         new THREE.MeshBasicMaterial({ color: s.color }),
       );
-      marker.position.set(centre.x, box.max.y + 0.22, centre.z);
+      marker.position.set(centre.x, box.max.y + 0.25, centre.z);
       marker.userData.baseY = marker.position.y;
       marker.userData.section = s.id;
       this.scene.add(marker);
@@ -543,6 +629,10 @@ export class RoomScene {
     return this.obstacles.some((o) => x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r);
   }
 
+  private playerTarget() {
+    return new THREE.Vector3(this.player.position.x, 0.35, this.player.position.z);
+  }
+
   private updatePlayer(dt: number) {
     const p = this.player.position;
     const ix = (this.held.has("right") ? 1 : 0) - (this.held.has("left") ? 1 : 0);
@@ -565,6 +655,12 @@ export class RoomScene {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.player.rotation.y += diff * Math.min(1, dt * 14);
       this.walkPhase += dt * 11;
+
+      // first steps: zoom in and start following
+      if (!this.following && !this.focused) {
+        this.following = true;
+        this.tweenTo(this.playerTarget(), Math.max(this.camera.zoom, FOLLOW_ZOOM), 600);
+      }
     }
 
     // swing limbs while walking, settle when standing
@@ -612,11 +708,11 @@ export class RoomScene {
       this.hovered = id;
       this.renderer.domElement.style.cursor = id ? "pointer" : "grab";
     }
-    const glow = id ?? this.near;
-    if (glow === this.highlighted) return;
+    const glowId = id ?? this.near;
+    if (glowId === this.highlighted) return;
     if (this.highlighted) this.highlight(this.highlighted, 0);
-    this.highlighted = glow;
-    if (glow) this.highlight(glow, 0.28);
+    this.highlighted = glowId;
+    if (glowId) this.highlight(glowId, 0.28);
   }
 
   private highlight(id: SectionId, amount: number) {
@@ -624,9 +720,13 @@ export class RoomScene {
     for (const mesh of this.sectionMeshes.get(id) ?? []) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial) {
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        if (amount > 0) {
           m.emissive.copy(colour);
           m.emissiveIntensity = amount;
+        } else {
+          m.emissive.copy(m.userData.baseEmissive ?? new THREE.Color(0));
+          m.emissiveIntensity = m.userData.baseIntensity ?? 1;
         }
       }
     }
@@ -634,38 +734,53 @@ export class RoomScene {
 
   /* --------------------------- camera ------------------------------ */
 
-  /** Fly to a section. offset is a fraction of the view to push the object
-   *  away from centre (e.g. left of a right-hand panel). */
-  focus(id: SectionId | null, offset: { x: number; y: number } = { x: 0, y: 0 }) {
-    this.focused = id;
-    const centre = id ? this.sectionCentres.get(id) : null;
-    const zoom = id && centre ? 2.1 : 1;
-    const target = centre ? centre.clone() : HOME_TARGET.clone();
+  /** Move the orbit target without changing the viewing angle. */
+  private setTarget(v: THREE.Vector3) {
+    const delta = v.clone().sub(this.controls.target);
+    this.controls.target.add(delta);
+    this.camera.position.add(delta);
+  }
 
-    if (centre) {
-      const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
-      const viewW = (this.viewHeight * aspect) / zoom;
-      const viewH = this.viewHeight / zoom;
-      const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
-      const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
-      target.addScaledVector(right, offset.x * viewW).addScaledVector(up, offset.y * viewH);
-    }
-
-    this.markers.forEach((m, key) => (m.visible = key !== id));
+  private tweenTo(target: THREE.Vector3, zoom: number, duration = 700) {
     this.tween = {
       from: { target: this.controls.target.clone(), zoom: this.camera.zoom },
       to: { target, zoom },
       start: performance.now(),
-      duration: this.reducedMotion ? 1 : 700,
+      duration: this.reducedMotion ? 1 : duration,
     };
+  }
+
+  /** Fly to a section (or back to the person / the whole house).
+   *  offset is a fraction of the view to push the object away from centre
+   *  (e.g. left of a right-hand panel). */
+  focus(id: SectionId | null, offset: { x: number; y: number } = { x: 0, y: 0 }) {
+    this.focused = id;
+    this.markers.forEach((m, key) => (m.visible = key !== id));
+    const centre = id ? this.sectionCentres.get(id) : null;
+
+    if (!centre) {
+      if (this.following) this.tweenTo(this.playerTarget(), Math.max(FOLLOW_ZOOM, Math.min(this.camera.zoom, 2.4)));
+      else this.tweenTo(HOME_TARGET.clone(), 1);
+      return;
+    }
+
+    const zoom = FOCUS_ZOOM;
+    const target = centre.clone();
+    const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+    const viewW = (this.viewHeight * aspect) / zoom;
+    const viewH = this.viewHeight / zoom;
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    target.addScaledVector(right, offset.x * viewW).addScaledVector(up, offset.y * viewH);
+    this.tweenTo(target, zoom);
   }
 
   private resize() {
     const w = this.container.clientWidth;
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    // keep the whole room in view on tall (phone) screens
-    this.viewHeight = Math.max(4.6, 6.4 / aspect);
+    // keep the whole house in view on tall (phone) screens
+    this.viewHeight = Math.max(8.6, 12 / aspect);
     this.camera.left = (-this.viewHeight * aspect) / 2;
     this.camera.right = (this.viewHeight * aspect) / 2;
     this.camera.top = this.viewHeight / 2;
@@ -691,17 +806,20 @@ export class RoomScene {
     if (this.tween) {
       const k = Math.min(1, (performance.now() - this.tween.start) / this.tween.duration);
       const e = ease(k);
-      this.controls.target.lerpVectors(this.tween.from.target, this.tween.to.target, e);
+      this.setTarget(new THREE.Vector3().lerpVectors(this.tween.from.target, this.tween.to.target, e));
       this.camera.zoom = THREE.MathUtils.lerp(this.tween.from.zoom, this.tween.to.zoom, e);
       this.camera.updateProjectionMatrix();
       if (k >= 1) this.tween = null;
+    } else if (this.following && !this.focused) {
+      const goal = this.playerTarget();
+      this.setTarget(this.controls.target.clone().lerp(goal, 1 - Math.exp(-dt * 6)));
     }
     this.controls.update();
 
     if (!this.reducedMotion) {
       this.markers.forEach((m, key) => {
         const phase = sections.findIndex((s) => s.id === key);
-        m.position.y = m.userData.baseY + Math.sin(t * 2.2 + phase) * 0.04;
+        m.position.y = m.userData.baseY + Math.sin(t * 2.2 + phase) * 0.05;
         m.rotation.y = t * 1.5 + phase;
       });
     }

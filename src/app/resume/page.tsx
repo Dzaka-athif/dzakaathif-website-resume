@@ -9,11 +9,12 @@ export const metadata: Metadata = {
 };
 
 // Reading order for the page version
-const order: SectionId[] = ["personal", "work", "projects", "contact"];
+const order: SectionId[] = ["personal", "work", "projects", "hobby", "contact"];
 const headings: Record<SectionId, string> = {
   personal: "About me",
   work: "Work",
   projects: "Projects",
+  hobby: "Hobbies",
   contact: "Contact",
 };
 
@@ -22,7 +23,7 @@ export default function ResumePage() {
     <div className="min-h-dvh bg-night/90 backdrop-blur-[2px]">
       <Link
         href="/"
-        aria-label="Back to the room"
+        aria-label="Back to the house"
         className="pixel-btn fixed right-4 top-4 z-10 bg-ink px-3 py-2 font-pixel text-[10px] text-night"
       >
         ✕
@@ -63,7 +64,7 @@ export default function ResumePage() {
 
         <footer className="mt-20 flex flex-wrap items-center justify-between gap-4 border-t-2 border-panel-edge pt-6 text-ink-dim">
           <Link href="/" className="underline decoration-2 underline-offset-4 hover:text-ink">
-            ← back to the room
+            ← back to the house
           </Link>
           <p>
             Furniture by{" "}

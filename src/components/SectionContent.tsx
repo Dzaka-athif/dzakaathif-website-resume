@@ -1,4 +1,4 @@
-import { personal, profile, projects, work, type Entry, type SectionId } from "@/content";
+import { hobbies, personal, profile, projects, work, type Entry, type SectionId } from "@/content";
 
 function Tags({ tags }: { tags?: string[] }) {
   if (!tags?.length) return null;
@@ -59,6 +59,14 @@ export function SectionContent({ id }: { id: SectionId }) {
         <div className="space-y-4">
           {projects.map((e, i) => (
             <EntryCard key={`${e.title}-${i}`} entry={e} />
+          ))}
+        </div>
+      );
+    case "hobby":
+      return (
+        <div className="space-y-4">
+          {hobbies.map((e) => (
+            <EntryCard key={e.title} entry={e} />
           ))}
         </div>
       );
