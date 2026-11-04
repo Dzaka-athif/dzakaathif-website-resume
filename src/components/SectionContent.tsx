@@ -1,4 +1,5 @@
 import { hobbies, personal, profile, projects, work, type Entry, type SectionId } from "@/content";
+import { WalkStreak } from "@/components/WalkStreak";
 
 function Tags({ tags }: { tags?: string[] }) {
   if (!tags?.length) return null;
@@ -29,6 +30,14 @@ function EntryCard({ entry }: { entry: Entry }) {
         <span className="text-[13px] text-ink-dim">{entry.period}</span>
       </header>
       {entry.role && <p className="mt-0.5 text-[15px] font-medium text-gold">{entry.role}</p>}
+      {entry.streakSince && (
+        <div className="mt-3 flex items-center gap-3 border-2 border-panel-edge bg-night/60 px-3 py-2">
+          <span className="font-pixel text-2xl text-gold">
+            <WalkStreak since={entry.streakSince} fallback={entry.streakFallback ?? 0} />
+          </span>
+          <span className="text-[13px] leading-snug text-ink-dim">{entry.streakLabel}</span>
+        </div>
+      )}
       <ul className="mt-3 space-y-1.5 text-[15px] leading-relaxed text-ink/90">
         {entry.points.map((p) => (
           <li key={p} className="flex gap-2">
@@ -84,6 +93,7 @@ export function SectionContent({ id }: { id: SectionId }) {
             <h4 className="text-[17px] font-semibold leading-snug">{personal.education.school}</h4>
             <p className="mt-0.5 text-[15px] font-medium text-gold">{personal.education.degree}</p>
             <p className="text-[13px] text-ink-dim">{personal.education.period}</p>
+            <p className="mt-2 text-[15px] leading-relaxed text-ink/90">{personal.education.thesis}</p>
             <Tags tags={personal.education.notes} />
           </div>
           <div className="pixel-box bg-night-2/80 p-4 font-read">
@@ -108,6 +118,13 @@ export function SectionContent({ id }: { id: SectionId }) {
               <a className="underline decoration-2 underline-offset-4" href={profile.links.github} target="_blank" rel="noreferrer">
                 {profile.links.github.replace("https://", "")}
               </a>
+            </li>
+            <li>
+              <span className="text-ink-dim">TikTok · </span>
+              <a className="underline decoration-2 underline-offset-4" href={profile.links.tiktok} target="_blank" rel="noreferrer">
+                {profile.tiktokName} (@randomlife1804)
+              </a>
+              <span className="text-ink-dim">, my daily walks</span>
             </li>
             <li>
               <span className="text-ink-dim">LinkedIn · </span>

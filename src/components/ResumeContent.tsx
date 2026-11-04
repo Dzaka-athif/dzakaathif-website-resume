@@ -30,6 +30,9 @@ export function ResumeContent({ footer }: { footer?: React.ReactNode }) {
           <a className="underline decoration-2 underline-offset-4" href={profile.links.linkedin} target="_blank" rel="noreferrer">
             LinkedIn
           </a>
+          <a className="underline decoration-2 underline-offset-4" href={profile.links.tiktok} target="_blank" rel="noreferrer">
+            TikTok
+          </a>
         </p>
       </header>
 

@@ -9,7 +9,9 @@ export const profile = {
   links: {
     github: "https://github.com/Dzaka-athif",
     linkedin: "https://www.linkedin.com/in/dzaka-athif-a06334205/",
+    tiktok: "https://www.tiktok.com/@randomlife1804",
   },
+  tiktokName: "Walking Engineer",
 };
 
 export type Entry = {
@@ -19,6 +21,11 @@ export type Entry = {
   tags?: string[];
   points: string[];
   link?: string;
+  /** Live day count (both ends included) from this date, e.g. a daily habit. */
+  streakSince?: string;
+  streakLabel?: string;
+  /** Shown before the browser works out today's count (the page is pre-rendered). */
+  streakFallback?: number;
 };
 
 export type SectionId = "work" | "projects" | "personal" | "contact" | "hobby";
@@ -49,7 +56,7 @@ export const sections: Section[] = [
     object: "The Garage",
     title: "Side projects",
     blurb: "Things I build after hours",
-    chips: ["Honours thesis", "7 builds"],
+    chips: ["This site", "Walking Engineer"],
     color: "#eb7a5a",
   },
   {
@@ -67,7 +74,7 @@ export const sections: Section[] = [
     object: "The Radio",
     title: "Say hello",
     blurb: "Talk to me",
-    chips: ["Email", "GitHub", "LinkedIn"],
+    chips: ["Email", "LinkedIn", "TikTok"],
     color: "#8fe388",
   },
   {
@@ -76,7 +83,7 @@ export const sections: Section[] = [
     object: "The Home Gym",
     title: "Hobbies",
     blurb: "Off the clock",
-    chips: ["Sydney Run Club", "Gym"],
+    chips: ["15k steps a day", "Gym", "Running"],
     color: "#c79bf2",
   },
 ];
@@ -108,83 +115,27 @@ export const work: Entry[] = [
   },
 ];
 
-const gh = (repo: string) => `https://github.com/Dzaka-athif/${repo}`;
-
 export const projects: Entry[] = [
   {
-    title: "Car model recognition from taillights",
-    role: "Honours thesis · University of Sydney",
-    period: "Feb → Nov 2024",
-    tags: ["Python", "Machine learning", "Computer vision"],
-    points: [
-      "Recognising a car's make and model at night from the outline of its taillights, which stay visible and distinctive in low light.",
-      "Built a lightweight classifier on binary taillight images using classical methods (KNN, SVM) with feature extraction and dimensionality reduction.",
-      "On two datasets it matched the accuracy of deep models like ResNet50 and VGG16 while being far cheaper to run.",
-    ],
-  },
-  {
-    title: "This room",
+    title: "This site",
     period: "Nov 2026",
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
-      "The site you're on: a four-room house diorama rendered with three.js at low resolution, with edge outlines and an ordered dither so it reads as pixel art.",
-      "Walk around the house with the arrow keys and press Enter to open things. Furniture from Kenney's CC0 Furniture Kit; the car and gym gear are hand-built.",
+      "A four-room house you can walk around, rendered with three.js at low resolution with edge outlines and an ordered dither so it reads as pixel art.",
+      "Furniture from Kenney's CC0 Furniture Kit; the car, gym gear and the little guy are hand-built from blocks.",
     ],
+    link: "https://github.com/Dzaka-athif/dzakaathif-website-resume",
   },
   {
-    title: "Messaging app",
-    period: "Uni project",
-    tags: ["Python", "Databases", "Security"],
-    points: [
-      "Register, log in, add friends and message them, backed by a local database of users, friend lists and messages.",
-      "Salted password hashing and end-to-end message encryption.",
-    ],
-    link: gh("messaging-website"),
-  },
-  {
-    title: "Artificial university database",
-    period: "Uni project",
-    tags: ["PostgreSQL", "Python", "Web"],
-    points: [
-      "A mock university portal: log in with a fake student ID to see your classrooms, staff, units of study, textbooks and how they depend on each other.",
-    ],
-    link: gh("fake-uni-db-web"),
-  },
-  {
-    title: "Simple market exchange",
-    period: "Uni project",
-    tags: ["C", "Systems", "IPC"],
-    points: [
-      "An exchange and auto-trader that talk over signals and pipes, match orders automatically and settle each trader's money and items.",
-      "A circular queue of trader signals cut the chance of race conditions between traders.",
-    ],
-    link: gh("programmer-exchange-program"),
-  },
-  {
-    title: "RV32I virtual machine",
-    period: "Uni project",
-    tags: ["C", "Bit manipulation"],
-    points: [
-      "Executes binary instructions from a simplified RISC-V ISA with registers, memory load/store and stdout, all decoded with bit masks and shifts.",
-      "Heap banks backed by malloc and free for dynamic memory.",
-    ],
-    link: gh("vm-simple-rv321"),
-  },
-  {
-    title: "Pool game",
-    period: "Uni project",
-    tags: ["Java", "OOP", "Design patterns"],
-    points: [
-      "Undo via the memento pattern, live scoring via the observer pattern, and difficulty levels by separating config from construction.",
-    ],
-    link: gh("game-pool"),
-  },
-  {
-    title: "Naive Bayes & KNN classifiers",
-    period: "Uni project",
-    tags: ["Python", "Machine learning"],
-    points: ["Both classifiers from scratch, evaluated with stratified 10-fold cross-validation."],
-    link: gh("classifiers-nb-knn"),
+    title: "Walking Engineer",
+    role: "TikTok · @randomlife1804",
+    period: "Since Aug 2026",
+    tags: ["TikTok", "Walking"],
+    streakSince: "2026-08-18",
+    streakLabel: "days of 15,000+ steps and counting",
+    streakFallback: 79,
+    points: ["Short videos about walking every day: the routes, the step counts and keeping the streak alive."],
+    link: "https://www.tiktok.com/@randomlife1804",
   },
 ];
 
@@ -198,22 +149,40 @@ export const personal = {
     degree: "Bachelor of Advanced Computing (Honours), Software Development and Computer Science",
     period: "Feb 2021 → Nov 2024",
     notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
+    thesis:
+      "Honours thesis: recognising a car's make and model at night from its taillight outline. A lightweight classical-ML approach (KNN, SVM) that matched ResNet50 and VGG16 accuracy at a fraction of the compute.",
   },
   skills: ["Next.js", "TypeScript", "Python", "C", "Java", "PostgreSQL", "Machine learning", "OOP & SOLID", "Data structures"],
 };
 
 export const hobbies: Entry[] = [
   {
-    title: "Running",
-    role: "Sydney Run Club",
-    period: "TODO: since…",
-    tags: ["Running"],
-    points: ["Regular with the Sydney Run Club.", "TODO: favourite route, a race you've done, or a PB."],
+    title: "Walking",
+    period: "Every day since 18 Aug 2026",
+    tags: ["15k steps a day"],
+    streakSince: "2026-08-18",
+    streakLabel: "days in a row of 15,000+ steps",
+    streakFallback: 79,
+    points: [
+      "At least 15,000 steps every single day.",
+      "I post the walks on TikTok as Walking Engineer.",
+    ],
+    link: "https://www.tiktok.com/@randomlife1804",
   },
   {
-    title: "Lifting",
-    period: "TODO",
-    tags: ["Gym", "Strength"],
-    points: ["TODO: what you train and a lift you're proud of."],
+    title: "Gym",
+    period: "Once a week",
+    tags: ["Strength"],
+    points: [
+      "I was obsessed with it right up until I got married in February. These days it's once a week.",
+      "Proudest moment: 7 reps on the seated chest press machine.",
+    ],
+  },
+  {
+    title: "Running",
+    role: "Sydney Run Club",
+    period: "During uni",
+    tags: ["Running"],
+    points: ["Joined the society's monthly sessions while I was at uni."],
   },
 ];
