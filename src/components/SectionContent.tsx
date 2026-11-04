@@ -35,7 +35,7 @@ function EntryCard({ entry }: { entry: Entry }) {
             <span aria-hidden className="text-ink-dim">
               ▸
             </span>
-            <span className={p.startsWith("TODO") ? "text-ink-dim italic" : undefined}>{p}</span>
+            <span className={p.includes("TODO") ? "text-ink-dim italic" : undefined}>{p}</span>
           </li>
         ))}
       </ul>
@@ -67,7 +67,7 @@ export function SectionContent({ id }: { id: SectionId }) {
         <div className="space-y-4">
           <div className="pixel-box space-y-3 bg-night-2/80 p-4 text-[17px] leading-snug">
             {personal.about.map((p) => (
-              <p key={p} className={p.startsWith("TODO") ? "text-ink-dim italic" : undefined}>
+              <p key={p} className={p.includes("TODO") ? "text-ink-dim italic" : undefined}>
                 {p}
               </p>
             ))}
@@ -76,6 +76,7 @@ export function SectionContent({ id }: { id: SectionId }) {
             <h4 className="font-pixel text-sm leading-relaxed">{personal.education.school}</h4>
             <p className="mt-1 text-gold">{personal.education.degree}</p>
             <p className="text-sm text-ink-dim">{personal.education.period}</p>
+            <Tags tags={personal.education.notes} />
           </div>
           <div className="pixel-box bg-night-2/80 p-4">
             <h4 className="font-pixel text-xs">Skills</h4>

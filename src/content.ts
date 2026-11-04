@@ -49,7 +49,7 @@ export const sections: Section[] = [
     object: "The Bookshelf",
     title: "Side projects",
     blurb: "Things I build after hours",
-    chips: ["TODO: project A", "TODO: project B"],
+    chips: ["Honours thesis", "7 builds"],
     color: "#eb7a5a",
   },
   {
@@ -58,7 +58,7 @@ export const sections: Section[] = [
     object: "The Bed",
     title: "Personal",
     blurb: "Who I am",
-    chips: ["USYD", "Sydney"],
+    chips: ["USYD", "1st Class Honours"],
     color: "#7fd1f0",
   },
   {
@@ -97,19 +97,19 @@ export const work: Entry[] = [
   },
 ];
 
+const gh = (repo: string) => `https://github.com/Dzaka-athif/${repo}`;
+
 export const projects: Entry[] = [
   {
-    title: "TODO: Project name",
-    period: "TODO: 2026",
-    tags: ["Next.js", "TODO"],
-    points: ["TODO: what it does, in one line.", "TODO: what was hard or interesting."],
-    link: "https://github.com/Dzaka-athif",
-  },
-  {
-    title: "TODO: Project name",
-    period: "TODO: 2025",
-    tags: ["TODO"],
-    points: ["TODO: what it does, in one line."],
+    title: "Car model recognition from taillights",
+    role: "Honours thesis · University of Sydney",
+    period: "Feb → Nov 2024",
+    tags: ["Python", "Machine learning", "Computer vision"],
+    points: [
+      "Recognising a car's make and model at night from the outline of its taillights, which stay visible and distinctive in low light.",
+      "Built a lightweight classifier on binary taillight images using classical methods (KNN, SVM) with feature extraction and dimensionality reduction.",
+      "On two datasets it matched the accuracy of deep models like ResNet50 and VGG16 while being far cheaper to run.",
+    ],
   },
   {
     title: "This room",
@@ -117,20 +117,76 @@ export const projects: Entry[] = [
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
       "The site you're on: a one-room diorama rendered with three.js at low resolution, with edge outlines and an ordered dither so it reads as pixel art.",
-      "Furniture from Kenney's CC0 Furniture Kit.",
+      "Walk around with the arrow keys and press Enter to open things. Furniture from Kenney's CC0 Furniture Kit.",
     ],
+  },
+  {
+    title: "Messaging app",
+    period: "Uni project",
+    tags: ["Python", "Databases", "Security"],
+    points: [
+      "Register, log in, add friends and message them, backed by a local database of users, friend lists and messages.",
+      "Salted password hashing and end-to-end message encryption.",
+    ],
+    link: gh("messaging-website"),
+  },
+  {
+    title: "Artificial university database",
+    period: "Uni project",
+    tags: ["PostgreSQL", "Python", "Web"],
+    points: [
+      "A mock university portal: log in with a fake student ID to see your classrooms, staff, units of study, textbooks and how they depend on each other.",
+    ],
+    link: gh("fake-uni-db-web"),
+  },
+  {
+    title: "Simple market exchange",
+    period: "Uni project",
+    tags: ["C", "Systems", "IPC"],
+    points: [
+      "An exchange and auto-trader that talk over signals and pipes, match orders automatically and settle each trader's money and items.",
+      "A circular queue of trader signals cut the chance of race conditions between traders.",
+    ],
+    link: gh("programmer-exchange-program"),
+  },
+  {
+    title: "RV32I virtual machine",
+    period: "Uni project",
+    tags: ["C", "Bit manipulation"],
+    points: [
+      "Executes binary instructions from a simplified RISC-V ISA with registers, memory load/store and stdout, all decoded with bit masks and shifts.",
+      "Heap banks backed by malloc and free for dynamic memory.",
+    ],
+    link: gh("vm-simple-rv321"),
+  },
+  {
+    title: "Pool game",
+    period: "Uni project",
+    tags: ["Java", "OOP", "Design patterns"],
+    points: [
+      "Undo via the memento pattern, live scoring via the observer pattern, and difficulty levels by separating config from construction.",
+    ],
+    link: gh("game-pool"),
+  },
+  {
+    title: "Naive Bayes & KNN classifiers",
+    period: "Uni project",
+    tags: ["Python", "Machine learning"],
+    points: ["Both classifiers from scratch, evaluated with stratified 10-fold cross-validation."],
+    link: gh("classifiers-nb-knn"),
   },
 ];
 
 export const personal = {
   about: [
     "I'm a software engineer in Sydney who likes solving real-world problems with code. I mostly work in Next.js and TypeScript, and I enjoy building efficient, scalable things with good people.",
-    "TODO: a line about what you do outside work (hobbies, sport, games, food…).",
+    "Outside work you'll find me with the Sydney Run Club. TODO: anything else you'd like people to know.",
   ],
   education: {
     school: "University of Sydney",
-    degree: "TODO: your degree",
-    period: "TODO: years",
+    degree: "Bachelor of Advanced Computing (Honours), Software Development and Computer Science",
+    period: "Feb 2021 → Nov 2024",
+    notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
   },
-  skills: ["Next.js", "TypeScript", "Python", "Object-Oriented Programming", "Data Structures"],
+  skills: ["Next.js", "TypeScript", "Python", "C", "Java", "PostgreSQL", "Machine learning", "OOP & SOLID", "Data structures"],
 };

@@ -23,7 +23,11 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
   const sceneRef = useRef<RoomScene | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef<SectionId | null>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
+  const nearRef = useRef<SectionId | null>(null);
   const [hovered, setHovered] = useState<SectionId | null>(null);
+  const [near, setNear] = useState<SectionId | null>(null);
+  const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const [active, setActive] = useState<SectionId | null>(initialSection);
   const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
@@ -41,6 +45,15 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
         onReady: () => setReady(true),
         onError: () => setFailed(true),
         onSelect: (id) => setActive(id),
+        onNear: (id, x, y) => {
+          if (promptRef.current) {
+            promptRef.current.style.transform = `translate(-50%, -100%) translate(${x}px, ${y - 8}px)`;
+          }
+          if (id !== nearRef.current) {
+            nearRef.current = id;
+            setNear(id);
+          }
+        },
         onHover: (id, x, y) => {
           if (tipRef.current) {
             tipRef.current.style.transform = `translate(${x + 16}px, ${y + 16}px)`;
@@ -69,6 +82,12 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
     sceneRef.current?.focus(active, wide ? { x: 0.2, y: 0 } : { x: 0, y: -0.18 });
   }, [active, ready]);
 
+  // Enter uses whatever the person is standing next to (or closes the open panel)
+  const interact = useCallback(() => {
+    if (active) setActive(null);
+    else if (nearRef.current) setActive(nearRef.current);
+  }, [active]);
+
   const onKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -76,10 +95,20 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
         else onExit();
         return;
       }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        interact();
+        return;
+      }
+      // walking away closes the panel
+      if (active && /^(Arrow(Up|Down|Left|Right)|[wasdWASD])$/.test(e.key)) {
+        setActive(null);
+        return;
+      }
       const s = sections.find((x) => x.key === e.key);
       if (s) setActive((cur) => (cur === s.id ? null : s.id));
     },
-    [active, onExit],
+    [active, onExit, interact],
   );
 
   useEffect(() => {
@@ -107,7 +136,7 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4">
         <div>
           <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S ROOM</p>
-          <p className="mt-2 hidden text-ink-dim sm:block">drag to look · scroll to zoom · click a glowing thing</p>
+          <p className="mt-2 hidden text-ink-dim sm:block">arrows / WASD to walk · enter to use · drag to look</p>
         </div>
         <button
           onClick={onExit}
@@ -116,6 +145,59 @@ export default function RoomView({ initialSection = null, onExit }: Props) {
           EXIT <span className="opacity-60">[ESC]</span>
         </button>
       </div>
+
+      {/* "Press Enter" prompt above the person's head */}
+      <div
+        ref={promptRef}
+        className="pointer-events-none fixed left-0 top-0 z-10 transition-opacity"
+        style={{ opacity: near && !activeSection ? 1 : 0 }}
+      >
+        {near && (
+          <div className="pixel-box flex items-center gap-2 whitespace-nowrap bg-panel px-2 py-1.5">
+            <span className="bg-ink px-1.5 font-pixel text-[9px] text-night">{touch ? "A" : "ENTER"}</span>
+            <span className="font-pixel text-[9px]" style={{ color: sections.find((s) => s.id === near)?.color }}>
+              {sections.find((s) => s.id === near)?.object.toUpperCase()}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* On-screen controls for touch devices */}
+      {touch && ready && !activeSection && (
+        <div className="absolute inset-x-0 bottom-20 flex items-end justify-between px-4">
+          <div className="grid grid-cols-3 gap-1" aria-label="Walk">
+            {(
+              [
+                ["up", "▲", "col-start-2"],
+                ["left", "◀", "col-start-1 row-start-2"],
+                ["down", "▼", "col-start-2 row-start-2"],
+                ["right", "▶", "col-start-3 row-start-2"],
+              ] as const
+            ).map(([dir, label, pos]) => (
+              <button
+                key={dir}
+                aria-label={`Walk ${dir}`}
+                className={`pixel-box h-12 w-12 select-none bg-panel/90 text-ink ${pos}`}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  sceneRef.current?.setHeld(dir, true);
+                }}
+                onPointerUp={() => sceneRef.current?.setHeld(dir, false)}
+                onPointerCancel={() => sceneRef.current?.setHeld(dir, false)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={interact}
+            className="pixel-btn h-16 w-16 rounded-full bg-gold font-pixel text-sm text-night"
+            aria-label="Use"
+          >
+            A
+          </button>
+        </div>
+      )}
 
       {/* Hover label */}
       <div

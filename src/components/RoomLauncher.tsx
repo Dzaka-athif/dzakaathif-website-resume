@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { sections, type SectionId } from "@/content";
 import { PixelIcon } from "@/components/PixelIcon";
@@ -32,42 +33,42 @@ export function RoomLauncher() {
     <>
       <button
         onClick={() => enter()}
-        className="pixel-btn group flex w-full items-center justify-center gap-4 bg-gold px-5 py-5 font-pixel text-sm text-night sm:text-base"
+        className="pixel-btn group flex w-full items-center justify-center gap-4 bg-gold px-5 py-[clamp(14px,2.5vh,22px)] font-pixel text-sm text-night sm:text-base"
       >
         <span aria-hidden>▶</span>
         ENTER MY ROOM
         <span className="hidden border-2 border-night bg-ink px-2 py-1 text-[10px] sm:inline">ENTER</span>
       </button>
 
-      <p className="mt-12 text-center font-pixel text-[10px] tracking-[0.3em] text-ink-dim sm:text-xs">
+      <p className="mt-[clamp(18px,4vh,40px)] text-center font-pixel text-[10px] tracking-[0.3em] text-ink-dim sm:text-xs">
         OR GO STRAIGHT TO A CORNER
       </p>
 
-      <ul className="mt-6 grid gap-4 sm:grid-cols-2">
+      <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {sections.map((s) => (
           <li key={s.id}>
             <button
               onClick={() => enter(s.id)}
-              className="pixel-box group block w-full bg-panel p-3 text-left transition-transform hover:-translate-y-1"
+              className="pixel-box group block h-full w-full bg-panel p-2.5 text-left transition-transform hover:-translate-y-1 sm:p-3"
             >
               <div
-                className="dither-bg relative grid h-28 place-items-center"
+                className="dither-bg relative grid h-[clamp(64px,11vh,104px)] place-items-center"
                 style={{ backgroundColor: `color-mix(in srgb, ${s.color} 22%, #161f3a)` }}
               >
-                <PixelIcon id={s.id} color={s.color} />
-                <span className="absolute right-2 top-2 border-2 border-night bg-ink px-1.5 font-pixel text-[10px] text-night">
+                <PixelIcon id={s.id} color={s.color} scale={3} />
+                <span className="absolute right-1.5 top-1.5 border-2 border-night bg-ink px-1.5 font-pixel text-[10px] text-night">
                   {s.key}
                 </span>
               </div>
-              <p className="mt-3 font-pixel text-xs" style={{ color: s.color }}>
+              <p className="mt-2.5 font-pixel text-[10px] sm:text-xs" style={{ color: s.color }}>
                 {s.object.toUpperCase()}
               </p>
-              <p className="mt-2 text-lg text-ink">{s.blurb}</p>
-              <ul className="mt-3 flex flex-wrap gap-2">
+              <p className="mt-1.5 text-base leading-tight text-ink sm:text-lg">{s.blurb}</p>
+              <ul className="mt-2 hidden flex-wrap gap-1.5 sm:flex">
                 {s.chips.map((c, i) => (
                   <li
                     key={`${c}-${i}`}
-                    className="border-2 px-2 py-0.5 text-sm"
+                    className="border-2 px-1.5 py-0.5 text-xs"
                     style={{ borderColor: `color-mix(in srgb, ${s.color} 55%, transparent)`, color: s.color }}
                   >
                     {c}
@@ -78,6 +79,15 @@ export function RoomLauncher() {
           </li>
         ))}
       </ul>
+
+      <p className="mt-[clamp(16px,3.5vh,32px)] text-center text-lg">
+        <Link
+          href="/resume"
+          className="text-ink-dim underline decoration-2 underline-offset-4 hover:text-ink"
+        >
+          or read it as a page →
+        </Link>
+      </p>
 
       {open && <RoomView initialSection={start} onExit={() => setOpen(false)} />}
     </>
