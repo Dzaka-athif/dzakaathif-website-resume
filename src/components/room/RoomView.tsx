@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { sections, type SectionId } from "@/content";
+import { SectionContent } from "@/components/SectionContent";
+import { RoomScene } from "./RoomScene";
+
+function hasWebGL() {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
+
+type Props = {
+  initialSection?: SectionId | null;
+  onExit: () => void;
+};
+
+export default function RoomView({ initialSection = null, onExit }: Props) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<RoomScene | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const hoverRef = useRef<SectionId | null>(null);
+  const [hovered, setHovered] = useState<SectionId | null>(null);
+  const [active, setActive] = useState<SectionId | null>(initialSection);
+  const [progress, setProgress] = useState(0);
+  const [ready, setReady] = useState(false);
+  // ssr: false, so the DOM is available here
+  const [failed, setFailed] = useState(() => !hasWebGL());
+
+  // Create / destroy the three.js scene
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount || failed) return;
+    let scene: RoomScene;
+    try {
+      scene = new RoomScene(mount, {
+        onProgress: setProgress,
+        onReady: () => setReady(true),
+        onError: () => setFailed(true),
+        onSelect: (id) => setActive(id),
+        onHover: (id, x, y) => {
+          if (tipRef.current) {
+            tipRef.current.style.transform = `translate(${x + 16}px, ${y + 16}px)`;
+          }
+          if (id !== hoverRef.current) {
+            hoverRef.current = id;
+            setHovered(id);
+          }
+        },
+      });
+    } catch {
+      queueMicrotask(() => setFailed(true));
+      return;
+    }
+    sceneRef.current = scene;
+    return () => {
+      scene.dispose();
+      sceneRef.current = null;
+    };
+  }, [failed]);
+
+  // Move the camera whenever the open section changes
+  useEffect(() => {
+    if (!ready) return;
+    const wide = window.innerWidth >= 768;
+    sceneRef.current?.focus(active, wide ? { x: 0.2, y: 0 } : { x: 0, y: -0.18 });
+  }, [active, ready]);
+
+  const onKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (active) setActive(null);
+        else onExit();
+        return;
+      }
+      const s = sections.find((x) => x.key === e.key);
+      if (s) setActive((cur) => (cur === s.id ? null : s.id));
+    },
+    [active, onExit],
+  );
+
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onKey]);
+
+  // Lock page scroll while the room is open
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  const activeSection = sections.find((s) => s.id === active);
+  const hoveredSection = sections.find((s) => s.id === hovered);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-night" role="dialog" aria-modal="true" aria-label="Dzaka's room">
+      <div ref={mountRef} className="absolute inset-0" />
+
+      {/* HUD */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-4">
+        <div>
+          <p className="font-pixel text-xs text-gold sm:text-sm">DZAKA&apos;S ROOM</p>
+          <p className="mt-2 hidden text-ink-dim sm:block">drag to look · scroll to zoom · click a glowing thing</p>
+        </div>
+        <button
+          onClick={onExit}
+          className="pixel-btn pointer-events-auto bg-ink px-3 py-2 font-pixel text-[10px] text-night"
+        >
+          EXIT <span className="opacity-60">[ESC]</span>
+        </button>
+      </div>
+
+      {/* Hover label */}
+      <div
+        ref={tipRef}
+        className="pointer-events-none fixed left-0 top-0 z-10 hidden md:block"
+        style={{ opacity: hoveredSection && !activeSection ? 1 : 0 }}
+      >
+        {hoveredSection && (
+          <div className="pixel-box bg-panel px-3 py-2">
+            <p className="font-pixel text-[10px]" style={{ color: hoveredSection.color }}>
+              {hoveredSection.key} · {hoveredSection.object.toUpperCase()}
+            </p>
+            <p className="mt-1 text-ink">{hoveredSection.blurb}</p>
+          </div>
+        )}
+      </div>
+
+      {/* Hotbar */}
+      <nav
+        className={`absolute inset-x-0 bottom-0 flex justify-center gap-2 p-3 sm:gap-3 sm:p-4 ${
+          activeSection ? "max-md:hidden md:justify-start md:pl-4 md:pr-[470px]" : ""
+        }`}
+        aria-label="Room objects"
+      >
+        {sections.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setActive((cur) => (cur === s.id ? null : s.id))}
+            className={`pixel-box flex items-center gap-2 bg-panel px-2 py-2 text-left sm:px-3 ${
+              active === s.id ? "outline-2 outline-offset-2" : ""
+            }`}
+            style={{ outlineColor: s.color }}
+          >
+            <span className="bg-ink px-1.5 font-pixel text-[10px] text-night">{s.key}</span>
+            <span className="font-pixel text-[9px] sm:text-[10px]" style={{ color: s.color }}>
+              {s.title.toUpperCase()}
+            </span>
+          </button>
+        ))}
+      </nav>
+
+      {/* Section panel */}
+      {activeSection && (
+        <aside
+          className="pixel-box absolute inset-x-2 bottom-2 max-h-[58vh] overflow-y-auto bg-panel/95 p-4 md:inset-x-auto md:bottom-4 md:right-4 md:top-20 md:max-h-none md:w-[440px]"
+          aria-label={activeSection.title}
+        >
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <p className="font-pixel text-[10px]" style={{ color: activeSection.color }}>
+                {activeSection.key} · {activeSection.object.toUpperCase()}
+              </p>
+              <h3 className="mt-2 font-pixel text-base leading-relaxed">{activeSection.title}</h3>
+            </div>
+            <button
+              onClick={() => setActive(null)}
+              className="pixel-btn bg-ink px-2 py-1 font-pixel text-[10px] text-night"
+              aria-label="Close panel"
+            >
+              ✕
+            </button>
+          </div>
+          <SectionContent id={activeSection.id} />
+        </aside>
+      )}
+
+      {/* Loading / error */}
+      {(!ready || failed) && (
+        <div className="absolute inset-0 grid place-items-center bg-night">
+          {failed ? (
+            <div className="max-w-sm p-6 text-center">
+              <p className="font-pixel text-xs leading-relaxed text-gold">THE ROOM WOULDN&apos;T LOAD</p>
+              <p className="mt-4 text-ink-dim">Your browser may not support WebGL. Everything is on the main page too.</p>
+              <button onClick={onExit} className="pixel-btn mt-6 bg-gold px-4 py-2 font-pixel text-xs text-night">
+                BACK
+              </button>
+            </div>
+          ) : (
+            <div className="w-64 text-center">
+              <p className="font-pixel text-xs text-ink">TIDYING UP…</p>
+              <div className="pixel-box mt-4 h-5 bg-night-2 p-0.5">
+                <div className="h-full bg-gold transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,113 @@
+import { personal, profile, projects, work, type Entry, type SectionId } from "@/content";
+
+function Tags({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return (
+    <ul className="mt-2 flex flex-wrap gap-2">
+      {tags.map((t) => (
+        <li key={t} className="border-2 border-panel-edge px-2 py-0.5 text-sm text-ink-dim">
+          {t}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function EntryCard({ entry }: { entry: Entry }) {
+  return (
+    <article className="pixel-box bg-night-2/80 p-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h4 className="font-pixel text-sm leading-relaxed text-ink">
+          {entry.link ? (
+            <a href={entry.link} target="_blank" rel="noreferrer" className="underline decoration-2 underline-offset-4">
+              {entry.title}
+            </a>
+          ) : (
+            entry.title
+          )}
+        </h4>
+        <span className="text-sm text-ink-dim">{entry.period}</span>
+      </header>
+      {entry.role && <p className="mt-1 text-gold">{entry.role}</p>}
+      <ul className="mt-3 space-y-2 text-[17px] leading-snug text-ink">
+        {entry.points.map((p) => (
+          <li key={p} className="flex gap-2">
+            <span aria-hidden className="text-ink-dim">
+              ▸
+            </span>
+            <span className={p.startsWith("TODO") ? "text-ink-dim italic" : undefined}>{p}</span>
+          </li>
+        ))}
+      </ul>
+      <Tags tags={entry.tags} />
+    </article>
+  );
+}
+
+export function SectionContent({ id }: { id: SectionId }) {
+  switch (id) {
+    case "work":
+      return (
+        <div className="space-y-4">
+          {work.map((e) => (
+            <EntryCard key={e.title} entry={e} />
+          ))}
+        </div>
+      );
+    case "projects":
+      return (
+        <div className="space-y-4">
+          {projects.map((e, i) => (
+            <EntryCard key={`${e.title}-${i}`} entry={e} />
+          ))}
+        </div>
+      );
+    case "personal":
+      return (
+        <div className="space-y-4">
+          <div className="pixel-box space-y-3 bg-night-2/80 p-4 text-[17px] leading-snug">
+            {personal.about.map((p) => (
+              <p key={p} className={p.startsWith("TODO") ? "text-ink-dim italic" : undefined}>
+                {p}
+              </p>
+            ))}
+          </div>
+          <div className="pixel-box bg-night-2/80 p-4">
+            <h4 className="font-pixel text-sm leading-relaxed">{personal.education.school}</h4>
+            <p className="mt-1 text-gold">{personal.education.degree}</p>
+            <p className="text-sm text-ink-dim">{personal.education.period}</p>
+          </div>
+          <div className="pixel-box bg-night-2/80 p-4">
+            <h4 className="font-pixel text-xs">Skills</h4>
+            <Tags tags={personal.skills} />
+          </div>
+        </div>
+      );
+    case "contact":
+      return (
+        <div className="pixel-box space-y-4 bg-night-2/80 p-4 text-[17px]">
+          <p>Hiring, building something, or just want to chat? My inbox is open.</p>
+          <ul className="space-y-2">
+            <li>
+              <span className="text-ink-dim">Email · </span>
+              <a className="underline decoration-2 underline-offset-4" href={`mailto:${profile.email}`}>
+                {profile.email}
+              </a>
+            </li>
+            <li>
+              <span className="text-ink-dim">GitHub · </span>
+              <a className="underline decoration-2 underline-offset-4" href={profile.links.github} target="_blank" rel="noreferrer">
+                {profile.links.github.replace("https://", "")}
+              </a>
+            </li>
+            <li>
+              <span className="text-ink-dim">LinkedIn · </span>
+              <a className="underline decoration-2 underline-offset-4" href={profile.links.linkedin} target="_blank" rel="noreferrer">
+                linkedin.com/in/dzaka-athif
+              </a>
+            </li>
+          </ul>
+        </div>
+      );
+  }
+}
