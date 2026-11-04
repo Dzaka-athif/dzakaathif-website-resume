@@ -17,10 +17,10 @@ export function ResumeContent({ footer }: { footer?: React.ReactNode }) {
     <div className="mx-auto w-full max-w-2xl px-5 pb-24 pt-14 sm:pt-20">
       <header>
         <h1 className="font-pixel text-2xl leading-relaxed sm:text-3xl">{profile.name}</h1>
-        <p className="mt-2 text-xl text-ink-dim">
+        <p className="mt-3 font-read text-base text-ink-dim">
           {profile.title} · {profile.company} · {profile.location}
         </p>
-        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-lg">
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-read text-[15px]">
           <a className="underline decoration-2 underline-offset-4" href={`mailto:${profile.email}`}>
             {profile.email}
           </a>
@@ -47,7 +47,7 @@ export function ResumeContent({ footer }: { footer?: React.ReactNode }) {
         })}
       </div>
 
-      <footer className="mt-20 flex flex-wrap items-center justify-between gap-4 border-t-2 border-panel-edge pt-6 text-ink-dim">
+      <footer className="mt-20 flex flex-wrap items-center justify-between gap-4 border-t-2 border-panel-edge pt-6 font-read text-sm text-ink-dim">
         {footer}
         <p>
           Furniture by{" "}

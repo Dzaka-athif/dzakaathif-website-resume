@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Pixelify_Sans, Press_Start_2P } from "next/font/google";
+import { IBM_Plex_Sans, Pixelify_Sans, Press_Start_2P } from "next/font/google";
 import { profile } from "@/content";
 import "./globals.css";
 
@@ -11,6 +11,13 @@ const pressStart = Press_Start_2P({
 
 const pixelify = Pixelify_Sans({
   variable: "--font-pixelify",
+  subsets: ["latin"],
+});
+
+// Plain, readable text for the résumé itself
+const plex = IBM_Plex_Sans({
+  variable: "--font-plex",
+  weight: ["400", "500", "600"],
   subsets: ["latin"],
 });
 
@@ -34,7 +41,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children, modal }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${pressStart.variable} ${pixelify.variable} h-full`}>
+    <html lang="en" className={`${pressStart.variable} ${pixelify.variable} ${plex.variable} h-full`}>
       <body className="min-h-full">
         <div className="starfield" aria-hidden />
         {children}

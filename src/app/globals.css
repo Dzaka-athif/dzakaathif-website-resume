@@ -20,6 +20,7 @@
   --color-gold: var(--gold);
   --font-pixel: var(--font-press-start);
   --font-body: var(--font-pixelify);
+  --font-read: var(--font-plex);
 }
 
 html {
@@ -110,4 +111,10 @@ canvas.pixelated {
   .starfield {
     animation: none;
   }
+}
+
+/* Readable résumé text: smooth it (the pixel fonts are deliberately left unsmoothed) */
+.font-read {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
