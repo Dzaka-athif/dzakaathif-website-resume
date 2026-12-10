@@ -8,7 +8,7 @@ import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
 import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
-import { PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
+import { FALL, PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
 import { WalkSound } from "./sound";
 
 /** Metres walked per pixel scrolled. */
@@ -241,12 +241,13 @@ export function Walk() {
     let run = 0;
     let jumpAt = -1e9;
     let rollAt = -1e9;
-    // Running into the edge of the street sets him staggering, one way or the other (1 is to his right); on the run,
-    // a second time before he is steady knocks him over
+    // Running into the edge of the street sets him staggering, one way or the other (1 is to his right). A second time
+    // before he is steady knocks him over: on the run that ends the run; on the walk he gets up again a moment later
     let staggerAt = -1e9;
     let staggerDir = 0;
     let floorAt = Infinity;
     let crossable = false; // whether there is a path beside his to step onto, on the walk
+    let swipedAt = -1e9; // the last swipe across the street, so the tap it ends with is not also a jump
     // Asking to keep walking at the pad gets a word from him and then the run. `push` is how long the asking has gone on
     let push = 0;
     let lastAsk = -1e9;
@@ -361,6 +362,12 @@ export function Walk() {
         pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
         window.scrollTo(0, pos);
       } else if (game === "off") pos = window.scrollY;
+      // Down on the walk, he stays where he fell until he is up again; then he walks on to wherever he has been sent
+      const floored = now >= floorAt;
+      if (game === "off" && floored && now > floorAt + (FALL.down + FALL.still + FALL.up) * 1000) {
+        floorAt = Infinity;
+        staggerAt = -1e9;
+      }
       if (pos !== lastPos) {
         lastMove = now;
         lastPos = pos;
@@ -372,7 +379,7 @@ export function Walk() {
         x = target;
         snap = false;
         scene.skip();
-      } else x += (target - x) * (1 - Math.exp(-dt * 13));
+      } else if (!floored) x += (target - x) * (1 - Math.exp(-dt * 13));
       if (Math.abs(target - x) < 0.0006) x = target;
       const atEnd = x >= end - 0.02 && x <= end + 0.05 && game === "off";
       atPad = atEnd;
@@ -431,7 +438,7 @@ export function Walk() {
 
       // At the end both paths have brought him to his pad, and he keeps walking on it
       const moving =
-        (game === "run" && !(ready && bonus >= RUN.start)) || (game === "off" && (atEnd || Math.abs(target - x) > 0.004 || (now - lastMove < 130 && x > 0 && !atEnd)));
+        (game === "run" && !(ready && bonus >= RUN.start)) || (game === "off" && !floored && (atEnd || Math.abs(target - x) > 0.004 || (now - lastMove < 130 && x > 0 && !atEnd)));
       walk += ((moving ? 1 : 0) - walk) * Math.min(1, dt * 10);
 
       scene.update({
@@ -531,7 +538,8 @@ export function Walk() {
 
     // Controls: scroll, hold a key or the button to walk, Space or a tap to jump
     const jump = () => {
-      if (performance.now() - jumpAt > 520) jumpAt = performance.now();
+      const now = performance.now();
+      if (now - jumpAt > 520 && now < floorAt) jumpAt = now;
     };
     /** On the run, down rolls: not while he is in the air, and not again until he is up from the last one. */
     const roll = () => {
@@ -541,13 +549,19 @@ export function Walk() {
     };
     /**
      * He runs into the edge of the street: there is no path or lane that way to step onto. He staggers and gets his
-     * balance back. On the run, doing it again before he has it knocks him over, and that is the end of the run.
+     * balance back. Doing it again before he has it knocks him over: on the run that is the end of the run, and on
+     * the walk he lies there a moment and gets up again.
      */
     const stagger = (dir: 1 | -1) => {
       const now = performance.now();
-      if (game === "run" && now - staggerAt < RUN.stagger * 1000) {
+      if (now >= floorAt) return;
+      if (now - staggerAt < RUN.stagger * 1000) {
         staggerDir = dir;
-        endRun("edge");
+        if (game === "run") endRun("edge");
+        else if (game === "off") {
+          floorAt = now;
+          sound.current?.click();
+        }
         return;
       }
       staggerAt = now;
@@ -697,15 +711,24 @@ export function Walk() {
     const onPad = () => leaveRun();
     const onStart = () => leaveRun(true);
     // On the run a swipe across the street changes lane, a tap or a swipe up jumps, and a swipe down rolls.
-    // A finger left resting on the glass does nothing
+    // On the walk a swipe across steps over to the other path, or into the edge, and a swipe up or down scrolls the
+    // page as ever, which walks him. A finger left resting on the glass does nothing
     let swipe: { x: number; y: number; t: number; done: boolean } | null = null;
     const onStageDown = (e: PointerEvent) => {
-      swipe = game === "run" && !isControl(e.target) ? { x: e.clientX, y: e.clientY, t: performance.now(), done: false } : null;
+      swipe = game !== "over" && !isControl(e.target) ? { x: e.clientX, y: e.clientY, t: performance.now(), done: false } : null;
     };
     const onStageMove = (e: PointerEvent) => {
       if (!swipe || swipe.done) return;
       const dx = e.clientX - swipe.x;
       const dy = e.clientY - swipe.y;
+      if (game === "off") {
+        if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
+          swipe.done = true;
+          swipedAt = performance.now();
+          sideways(dx > 0 ? 1 : -1, true);
+        } else if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) swipe.done = true;
+        return;
+      }
       if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
         swipe.done = true;
         if (ready) go();
@@ -765,10 +788,7 @@ export function Walk() {
         hold = -1;
         e.preventDefault();
       } else if (ACROSS.includes(e.code) || HOME.includes(e.code)) {
-        const dir = ACROSS.includes(e.code) ? 1 : -1;
-        // With no path that way to step onto, he runs into the edge instead
-        if (crossable && lane !== (dir > 0 ? 1 : 0)) lane = dir > 0 ? 1 : 0;
-        else if (!e.repeat) stagger(dir);
+        sideways(ACROSS.includes(e.code) ? 1 : -1, !e.repeat);
         e.preventDefault();
       } else if (e.code === "Space" && !isControl(e.target)) {
         jump();
@@ -800,7 +820,13 @@ export function Walk() {
       lastWheel = now;
     };
     const onLane = () => {
-      lane = lane ? 0 : 1;
+      if (performance.now() < floorAt) lane = lane ? 0 : 1;
+    };
+    /** Left or right on the walk: across to the other path if there is one that way, or into the edge if not. */
+    const sideways = (dir: 1 | -1, fresh: boolean) => {
+      if (performance.now() >= floorAt) return;
+      if (crossable && lane !== (dir > 0 ? 1 : 0)) lane = dir > 0 ? 1 : 0;
+      else if (fresh) stagger(dir);
     };
     const release = () => {
       hold = 0;
@@ -825,7 +851,7 @@ export function Walk() {
       if (e.code === "Enter" || e.code === "Space") release();
     };
     const onStageClick = (e: MouseEvent) => {
-      if (game === "off" && !isControl(e.target)) jump();
+      if (game === "off" && !isControl(e.target) && performance.now() - swipedAt > 400) jump();
     };
     const noMenu = (e: Event) => e.preventDefault();
 
@@ -959,7 +985,7 @@ export function Walk() {
               <span className="wk-wide">
                 Hold <kbd>↑</kbd> or scroll to walk. <kbd>Shift</kbd> runs. <kbd>Space</kbd> jumps.
               </span>
-              <span className="wk-narrow">Swipe up to walk. Tap to jump.</span>
+              <span className="wk-narrow">Swipe up to walk, sideways to change path. Tap to jump.</span>
             </p>
             <p className="wk-play">
               <button className="wk-playbtn" type="button">

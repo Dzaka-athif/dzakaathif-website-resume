@@ -44,6 +44,8 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  /* A finger up or down scrolls the page, which walks him; across the street it is his to swipe */
+  touch-action: pan-y pinch-zoom;
 }
 .wk-canvas,
 .wk-canvas canvas {

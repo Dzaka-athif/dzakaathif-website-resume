@@ -69,6 +69,7 @@ const CLIPS = {
   roll: { lib: 0, src: "Roll", ground: "body" },
   flinch: { lib: 0, src: "Hit_Chest" },
   knockdown: { lib: 1, src: "Hit_Knockback" },
+  getUp: { lib: 1, src: "LayToIdle" },
 };
 
 const files = process.argv.slice(2, 4);

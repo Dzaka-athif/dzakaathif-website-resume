@@ -1,6 +1,6 @@
 /*
- * The walker's motion clips: walking, jogging, sprinting, standing, jumping, rolling, flinching and being knocked
- * down, from Quaternius' Universal Animation Libraries 1 and 2 (CC0), carried over onto his skeleton by
+ * The walker's motion clips: walking, jogging, sprinting, standing, jumping, rolling, flinching, being knocked
+ * down and getting up, from Quaternius' Universal Animation Libraries 1 and 2 (CC0), carried over onto his skeleton by
  * scripts/bake-motion.mjs.
  *
  * A frame is his hips' place (x, y, z: y is their height above the ground) and then each joint's turn as a
@@ -10,7 +10,7 @@
 export const JOINTS = ["hips", "torso", "head", "thighR", "kneeR", "footR", "thighL", "kneeL", "footL", "shoulderR", "elbowR", "shoulderL", "elbowL"] as const;
 export const FRAME = 3 + JOINTS.length * 4;
 
-export type ClipName = "idle" | "walk" | "jog" | "sprint" | "jumpStart" | "jumpLand" | "roll" | "flinch" | "knockdown";
+export type ClipName = "idle" | "walk" | "jog" | "sprint" | "jumpStart" | "jumpLand" | "roll" | "flinch" | "knockdown" | "getUp";
 type Clip = { duration: number; loop: boolean; frames: Float32Array[] };
 
 let clips: Record<ClipName, Clip> | null = null;

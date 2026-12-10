@@ -39,6 +39,12 @@ export const RUN = {
 };
 
 /**
+ * On the walk, running into the edge again while still staggering puts him on the ground: seconds to go down,
+ * to lie there, and to get up again. On the run it is the end of the run, and he stays down.
+ */
+export const FALL = { down: 0.83, still: 1, up: 1.53 };
+
+/**
  * Three things stand on the lanes, and they look nothing alike: cones are low and he jumps them, a barrier is tall
  * and he goes round it, and a bar hangs across at chest height and he rolls under it.
  */

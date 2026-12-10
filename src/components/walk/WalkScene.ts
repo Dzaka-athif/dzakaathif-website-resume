@@ -8,7 +8,7 @@ import { Figure } from "./Figure";
 import { loadMotion } from "./motion";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
-import { BAR, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rollClip, rushAt, type Kind, type Row } from "./run";
+import { BAR, FALL, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rollClip, rushAt, type Kind, type Row } from "./run";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -116,7 +116,7 @@ export type Frame = {
   /** When he last ran into the edge of the road and was set staggering, and which way it was (1 is his right). */
   staggerAt: number;
   staggerDir: number;
-  /** When running into the edge a second time knocked him off his feet, on the run: Infinity while he is up. */
+  /** When running into the edge a second time knocked him off his feet: Infinity while he is up. */
   floorAt: number;
   lane: number;
   run: number;
@@ -1331,8 +1331,14 @@ export class WalkScene {
     const rt = (now - f.rollAt) / 1000 - delay;
     const kt = (now - f.floorAt) / 1000 - delay;
     if (kt >= 0) {
-      // Knocked off his feet: thrown back from the edge and down flat, and there he stays
-      fig.act("knockdown", Math.min(1, kt / 0.83), smooth(0, 0.06, kt));
+      // Knocked off his feet: thrown back from the edge and down flat. On the run there he stays. On the walk he
+      // lies there a moment, settling into how he will push himself up, then gets up and walks on
+      const { down, still, up } = FALL;
+      const g = (kt - down - still) / up;
+      if (f.game || g < 0) {
+        fig.act("knockdown", Math.min(1, kt / down), smooth(0, 0.06, kt));
+        if (!f.game) fig.act("getUp", 0, smooth(down, down + still, kt));
+      } else fig.act("getUp", g, 1 - smooth(0.85, 1, g));
       return;
     }
     if (f.rollAt > f.jumpAt && rt >= 0 && rt < RUN.roll) {
@@ -2025,8 +2031,11 @@ export class WalkScene {
     this.air = up > 0;
     this.settleDust(now);
     const about = this.back * this.back * (3 - 2 * this.back);
-    // Knocked down off the edge, he is turned to face it, so that it throws him away from it
-    const floored = now >= f.floorAt ? -f.staggerDir * 1.1 * smooth(0, 0.25, (now - f.floorAt) / 1000) : 0;
+    // Knocked down off the edge, he is turned to face it, so that it throws him away from it; getting up on the
+    // walk, he turns back to face up the street
+    const kt = (now - f.floorAt) / 1000;
+    const rising = f.game ? 0 : smooth(FALL.down + FALL.still, FALL.down + FALL.still + FALL.up, kt);
+    const floored = kt >= 0 ? -f.staggerDir * 1.1 * smooth(0, 0.25, kt) * (1 - rising) : 0;
     this.me.root.rotation.y = this.turn * (1 - 2 * about) + Math.PI * about + reel.twist + floored;
 
     // The team waits for him at the sign where he took them on, walks with him, and stops at the crossing.
