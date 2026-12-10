@@ -6,6 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { DitherShader } from "../pixelDither";
 import { Figure } from "./Figure";
 import type { Outfit } from "./voxelFigure";
+import { LANDMARKS, buildLandmarks } from "./landmarks";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -39,6 +40,11 @@ function rng(seed: number) {
 }
 
 /** Where a sign's board stands. On the left it keeps clear of the career path. */
+/** Past the end the street repeats in stretches this long, each with a gap in the buildings for a landmark. */
+const LAP = 216;
+const MARK = { from: 88, to: 148 };
+const CLOUD_SPAN = 260;
+
 const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color, ...extra });
 
@@ -208,6 +214,7 @@ export class WalkScene {
     private opts: WalkSceneOptions,
   ) {
     this.end = dayX(opts.today);
+    this.lapFrom = this.end + 130;
 
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     renderer.setPixelRatio(1);
@@ -263,6 +270,7 @@ export class WalkScene {
     this.buildPuddles();
     this.buildCoffee();
     this.buildDogWalker();
+    this.buildLap();
 
     // People
     this.me = new Figure(ME, this.voxMat);
@@ -313,9 +321,22 @@ export class WalkScene {
 
   /** While set, box() builds into this group instead of the scene. */
   private into: THREE.Object3D | null = null;
+  /** While the repeating stretch is being built, everything made goes into it. */
+  private lap: THREE.Group | null = null;
+  private laps: THREE.Group[] = [];
+  private marks: THREE.Group[] = [];
+  private lapFrom = 0;
+  private lapGround: (a: number, b: number) => void = () => {};
+  private lapPath: (a: number, b: number) => void = () => {};
+  private lapCity: (a: number, b: number, gap: [number, number]) => void = () => {};
+  private lapBenches: (a: number, b: number) => void = () => {};
+  private lapLamps: (a: number, b: number) => void = () => {};
+  private tailClouds: { g: THREE.Group; x: number }[] = [];
+  /** How far the camera has turned to take in a landmark, 0 to 1. */
+  private see = 0;
 
   private add<T extends THREE.Object3D>(o: T) {
-    this.scene.add(o);
+    (this.lap ?? this.scene).add(o);
     return o;
   }
 
@@ -330,7 +351,7 @@ export class WalkScene {
   private box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, parent?: THREE.Object3D) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
-    (parent ?? this.into ?? this.scene).add(m);
+    (parent ?? this.into ?? this.lap ?? this.scene).add(m);
     return m;
   }
 
@@ -367,8 +388,9 @@ export class WalkScene {
 
   private buildGround() {
     const x0 = -40;
-    const x1 = this.end + 130;
+    const x1 = this.lapFrom;
     const far = lambert(0xc8c6c0);
+    const grass = lambert(0x6aa857);
     const kerb = lambert(0xa9a293);
 
     // Footpath pavers, in two runs with the side street between them
@@ -424,9 +446,22 @@ export class WalkScene {
     }
 
     // Far side: a grass verge for the trees, then the ground that side's buildings stand on
-    this.slab(x0, x1, KERB - 9, KERB - 6.4, 0, lambert(0x6aa857));
+    this.slab(x0, x1, KERB - 9, KERB - 6.4, 0, grass);
     this.box(x1 - x0, 0.14, 0.2, kerb, (x0 + x1) / 2, -0.07, KERB - 6.5);
-    this.slab(x0 - 60, x1 + 60, -120, KERB - 9, -0.02, far, false);
+    this.slab(x0 - 60, x1, -120, KERB - 9, -0.02, far, false);
+
+    // The same ground, for the stretch that repeats past the end
+    this.lapGround = (a, b) => {
+      run(a, b);
+      this.slab(a, b, KERB - 6.4, KERB - 0.2, ROAD_Y, asphalt);
+      const lines = dashes.clone();
+      lines.repeat.set((b - a) / 3, 1);
+      lines.needsUpdate = true;
+      this.slab(a, b, KERB - 3.4, KERB - 3.2, ROAD_Y + 0.004, new THREE.MeshBasicMaterial({ map: lines, transparent: true }), false);
+      this.slab(a, b, KERB - 9, KERB - 6.4, 0, grass);
+      this.box(b - a, 0.14, 0.2, kerb, (a + b) / 2, -0.07, KERB - 6.5);
+      this.slab(a, b, -120, KERB - 9, -0.02, far, false);
+    };
   }
 
   /** A flat strip from a to b, `half` wide either side of a line `offset` metres to the right of it. */
@@ -446,7 +481,7 @@ export class WalkScene {
   /** The white career path, and the yellow challenge path that comes out of it after the crossing and runs beside it. */
   private buildPath() {
     const { today } = this.opts;
-    const to = this.end + 130;
+    const to = this.lapFrom;
     const edge = lambert(INK);
     const E = 0.07; // width of a path's ink edge
 
@@ -517,6 +552,12 @@ export class WalkScene {
     this.slab(m1, to, mid, mid + PATH_W, 0.012, yellow);
     this.slab(m1, to, mid - PATH_W - E, mid - PATH_W, 0.014, edge);
     this.slab(m1, to, mid + PATH_W, mid + PATH_W + E, 0.014, edge);
+    this.lapPath = (a, b) => {
+      this.slab(a, b, mid - PATH_W, mid, 0.012, white);
+      this.slab(a, b, mid, mid + PATH_W, 0.012, yellow);
+      this.slab(a, b, mid - PATH_W - E, mid - PATH_W, 0.014, edge);
+      this.slab(a, b, mid + PATH_W, mid + PATH_W + E, 0.014, edge);
+    };
 
     // Two fine lines along the path mark 15,000: a bar that reaches past them is a day over the goal
     const goal = lambert(0x9a7400);
@@ -538,7 +579,7 @@ export class WalkScene {
     }
 
     // One raised bar across it per day: the longer the bar, the more steps that day
-    const last = Math.min(YEAR_DAYS, today + 70);
+    const last = Math.min(YEAR_DAYS, today + 58); // as far as the street is built once; past that it repeats
     const ink = new THREE.Color(INK);
     const yel = new THREE.Color(YELLOW);
     const pending = yel.clone().lerp(ink, 0.5);
@@ -770,12 +811,15 @@ export class WalkScene {
       { z: KERB - 25.4, w: [7, 12], h: [10.4, 20.8] },
       { z: PAVE + 6.5, w: [5, 9], h: [5.2, 10.4] }, // his side of the street
     ];
+    const build = (xa: number, xb: number, gap?: [number, number]) => {
     for (const [ri, row] of rows.entries()) {
-      for (let x = -45; x < this.end + 140; ) {
+      for (let x = xa; x < xb; ) {
         const w = Math.round(lerp(row.w[0], row.w[1], rnd()) / 2.2) * 2.2;
         const h = Math.round(lerp(row.h[0], row.h[1], rnd()) / 2.6) * 2.6;
+        if (x + w > xb) break;
         const left = row.z < 0;
-        const skip = left ? open(x + w / 2) : x + w > CROSSING.from - 1 && x < CROSSING.to + 1;
+        const skip =
+          (left ? open(x + w / 2) : x + w > CROSSING.from - 1 && x < CROSSING.to + 1) || (!!gap && !left && x + w > gap[0] && x < gap[1]);
         const d = 6.6;
         if (!skip) {
           const geo = new THREE.BoxGeometry(w, h, d);
@@ -816,6 +860,8 @@ export class WalkScene {
         x += w + (rnd() < 0.3 ? 2.5 + rnd() * 3 : 0.4);
       }
     }
+    };
+    build(-45, this.lapFrom);
 
     // Street trees: on the far verge, and along the right of the footpath, so he walks up an avenue
     const soil = lambert(0x5a4636);
@@ -838,19 +884,27 @@ export class WalkScene {
       this.add(m);
     };
     const kinds = { verge: [0, 2, 3, 1, 0, 2, 4], footpath: [0, 1, 0, 5, 3, 1, 4, 2] };
+    const avenue = (xa: number, xb: number, gap?: [number, number]) => {
     for (const z of [KERB - 7.7, PAVE - 1.1]) {
-      for (let x = z < 0 ? 20 : 26; x < this.end + 120; ) {
+      for (let x = xa + (z < 0 ? 0 : 6); x < xb; ) {
         const list = z < 0 ? kinds.verge : kinds.footpath;
         const kind = list[Math.floor(rnd() * list.length)];
         // No tree stands in front of, or under, a billboard on that side
         const boarded = z > 0 && signs.some((s) => s.side > 0 && x > s.x - 7.5 && x < s.x + (s.lane === 1 || s.far ? 6.5 : 2.5));
-        if (!boarded && (z < 0 || x < CROSSING.from - 2 || x > CROSSING.to + 2)) {
+        const cleared = !!gap && z > 0 && x > gap[0] - 2 && x < gap[1] + 2; // nothing between him and a landmark
+        if (!boarded && !cleared && (z < 0 || x < CROSSING.from - 2 || x > CROSSING.to + 2)) {
           if (z > 0 && kind !== 5) this.slab(x - 0.7, x + 0.7, z - 0.7, z + 0.7, 0.004, soil);
           grow(kind, x, z);
         }
         x += 6 + rnd() * 6;
       }
     }
+    };
+    avenue(20, this.lapFrom - 4);
+    this.lapCity = (a, b, gap) => {
+      build(a, b, gap);
+      avenue(a + 2, b - 3, gap);
+    };
   }
 
   /** A far skyline that stays on the horizon as he walks: the city he is walking towards, with Sydney Tower. */
@@ -878,7 +932,8 @@ export class WalkScene {
     const metal = lambert(0x3c4049);
     const bin = lambert(0x2f5d3a);
     const lid = lambert(0x3f7a4d);
-    for (let x = 13; x < this.end + 60; x += 19) {
+    const benches = (xa: number, xb: number) => {
+    for (let x = xa; x < xb; x += 19) {
       if (x > CROSSING.from - 3 && x < CROSSING.to + 4) continue;
       const z = PAVE + 1.3;
       this.box(1.7, 0.07, 0.46, wood, x, 0.46, z).castShadow = true;
@@ -887,6 +942,9 @@ export class WalkScene {
       this.box(0.5, 0.85, 0.5, bin, x + 1.7, 0.425, z).castShadow = true;
       this.box(0.56, 0.1, 0.56, lid, x + 1.7, 0.9, z);
     }
+    };
+    benches(13, this.lapFrom - 3);
+    this.lapBenches = benches;
 
     const cap = lambert(YELLOW);
     for (const x of [CROSSING.from - 0.35, CROSSING.to + 0.35]) {
@@ -919,6 +977,7 @@ export class WalkScene {
       this.box(2, s * 0.5, s * 1.8, this.cloudMat, 0, -s * 0.05, -s * 2.4, g);
       g.position.set(x, 13 + rnd() * 9, -70 + rnd() * 140);
       this.add(g);
+      if (x > this.end + 190 - CLOUD_SPAN) this.tailClouds.push({ g, x });
       x += 9 + rnd() * 12;
     }
     this.cloudMat.fog = false;
@@ -1008,7 +1067,8 @@ export class WalkScene {
       const hit = signs.find((s) => s.side < 0 && s.x - x > -0.8 && s.x - x < 8);
       return hit ? hit.x + 1.2 : x;
     };
-    for (let at = -19; at < this.end + 110; at += 14) {
+    const lamps = (from: number, to: number) => {
+    for (let at = from; at < to; at += 14) {
       const x = clear(at);
       if (x > CROSSING.from - 1 && x < CROSSING.to + 1) continue;
       this.box(0.26, 0.3, 0.26, pole, x, 0.15, z);
@@ -1016,6 +1076,9 @@ export class WalkScene {
       this.box(0.1, 0.1, 0.9, pole, x, 4.95, z + 0.4);
       this.box(0.5, 0.12, 0.34, this.lampHead, x, 4.86, z + 0.8);
     }
+    };
+    lamps(-19, this.lapFrom - 3);
+    this.lapLamps = lamps;
     for (const x of [-5, 9, 23, 37].map(clear)) {
       const light = new THREE.PointLight(0xffd9a0, 0, 22, 1.4);
       light.position.set(x, 4.7, z + 1.2);
@@ -1103,6 +1166,38 @@ export class WalkScene {
       this.add(g);
       this.ibises.push({ at, group: g, wings, home, t0: 0, gone: false });
     });
+  }
+
+  /**
+   * Past the end the street goes on for as long as he does: one stretch of it, built once and laid down twice,
+   * end to end, and moved along under him. Each lap has a gap in the buildings on his right for a landmark.
+   */
+  private buildLap() {
+    const a = this.lapFrom;
+    const b = a + LAP;
+    const gap: [number, number] = [a + MARK.from, a + MARK.to];
+    const g = new THREE.Group();
+    this.lap = g;
+    this.lapGround(a, b);
+    this.lapPath(a, b);
+    this.lapCity(a, b, gap);
+    this.lapBenches(a + 9, b - 4);
+    this.lapLamps(a + 4, b - 3);
+    this.lap = null;
+    const twin = g.clone();
+    this.scene.add(g, twin);
+    this.laps = [g, twin];
+    this.marks = buildLandmarks({ half: (MARK.to - MARK.from) / 2, z0: PAVE + 2.6, far: 60, voxMat: this.voxMat });
+    for (const m of this.marks) {
+      m.visible = false;
+      this.scene.add(m);
+    }
+  }
+
+  /** The landmark he is running past on the bonus run, if any. */
+  markNear(x: number) {
+    const i = this.marks.findIndex((m) => m.visible && Math.abs(m.position.x - x) < 48);
+    return i < 0 ? null : LANDMARKS[i];
   }
 
   /** Where the path ends: his walking pad, with the laptop stand and the fan, as in his videos. */
@@ -1521,19 +1616,42 @@ export class WalkScene {
   update(f: Frame) {
     const { x, now, walk } = f;
     const { rig, camera } = this;
-    const atEnd = x >= this.end - 0.02;
+    const atEnd = x >= this.end - 0.02 && x <= this.end + 0.05;
     const prev = this.x;
     this.vel = f.dt > 0 ? clamp((x - prev) / f.dt, -80, 80) : 0;
     this.x = x;
 
-    const k = smooth(0.6, 3.2, x) * (1 - smooth(this.end - 3.4, this.end - 0.4, x));
+    // The camera sits in close at the start and at the pad, and draws back again if he runs on past it
+    const k = smooth(0.6, 3.2, x) * (1 - smooth(this.end - 3.4, this.end - 0.4, x) * (1 - smooth(this.end + 0.4, this.end + 4, x)));
     rig.back = lerp(this.rigRest.back, this.rigWalk.back, k);
     rig.cy = lerp(this.rigRest.cy, this.rigWalk.cy, k);
     rig.ty = lerp(this.rigRest.ty, this.rigWalk.ty, k);
     rig.ahead = this.rigWalk.ahead;
 
     // He keeps to the career road unless asked across; the camera follows a moment behind, so you see him step over
-    const z = lerp(careerZ(x, this.end), yellowZ(x, this.end), f.lane);
+    // Running on past the pad, he steps off it to the left and round the desk
+    const round = smooth(this.end + 0.15, this.end + 1, x) * (1 - smooth(this.end + 2.4, this.end + 3.6, x));
+    const z = lerp(careerZ(x, this.end), yellowZ(x, this.end), f.lane) - 1.15 * round;
+
+    // Past the end the repeating stretch is laid under him, with the next landmark ahead
+    const lapNo = Math.max(0, Math.floor((x - 30 - this.lapFrom) / LAP));
+    this.laps[0].position.x = lapNo * LAP;
+    this.laps[1].position.x = (lapNo + 1) * LAP;
+    this.marks.forEach((m, j) => {
+      const at = lapNo + ((((j - lapNo) % 3) + 3) % 3);
+      m.visible = at <= lapNo + 1 && x > this.end - 40;
+      m.position.x = this.lapFrom + at * LAP + (MARK.from + MARK.to) / 2;
+    });
+    // Coming up to a landmark the camera turns to take it in, and he looks across at it
+    let see = 0;
+    if (!this.opts.reducedMotion) {
+      for (const m of this.marks) {
+        const d = m.position.x - x;
+        if (m.visible) see = Math.max(see, smooth(85, 40, d) * (1 - smooth(-6, -30, d)));
+      }
+    }
+    this.see += (see - this.see) * Math.min(1, f.dt * 2.2);
+    for (const c of this.tailClouds) c.g.position.x = c.x + Math.max(0, Math.ceil((x - 60 - c.x) / CLOUD_SPAN)) * CLOUD_SPAN;
     const first = this.phase === null;
     this.camZ = first ? z : this.camZ + (z - this.camZ) * (1 - Math.exp(-f.dt * 7));
     const camZ = this.camZ;
@@ -1556,8 +1674,17 @@ export class WalkScene {
     const open = still ? 0 : 1 - smooth(0, 1700, now - this.born);
     this.velS += (this.vel - this.velS) * Math.min(1, f.dt * 4);
     const lag = still ? 0 : clamp(this.velS * 0.07, -1, 2.6);
-    camera.position.set(x - rig.back - lag + 3.2 * open, rig.cy - 0.35 * this.gust - 1.1 * open, camZ);
-    camera.lookAt(x + rig.ahead - lag * 0.4, rig.ty, camZ);
+    // For a landmark the camera swings round behind him to look across at it. A wide screen also puts him off
+    // to one side; a narrow one has no room for that, so there it swings further and he stays in the middle
+    const wide = clamp((this.halfView - 0.3) / 0.25, 0, 1);
+    const swing = this.see * lerp(0.7, 0.32, wide);
+    const pan = this.see * wide;
+    camera.position.set(
+      x - rig.back * Math.cos(swing) - lag + 3.2 * open,
+      rig.cy - 0.35 * this.gust - 1.1 * open,
+      camZ - rig.back * Math.sin(swing) - 2 * pan,
+    );
+    camera.lookAt(x + rig.ahead * Math.cos(swing) - lag * 0.4, rig.ty + 0.8 * this.see, camZ + rig.ahead * Math.sin(swing) + 6.5 * pan);
     camera.updateMatrixWorld();
     this.blow(f.dt);
 
@@ -1619,14 +1746,14 @@ export class WalkScene {
       return t > 0 && t < 0.5 ? Math.sin((Math.PI * t) / 0.5) * 0.42 : 0;
     };
     const dip = smooth(CROSSING.from - 0.1, CROSSING.from + 0.25, x) * (1 - smooth(CROSSING.to - 0.25, CROSSING.to + 0.1, x));
-    const ground = ROAD_Y * dip + PAD_H * smooth(this.end - 0.75, this.end - 0.55, x);
+    const ground = ROAD_Y * dip + PAD_H * smooth(this.end - 0.75, this.end - 0.55, x) * (1 - smooth(this.end + 0.2, this.end + 0.7, x));
 
     this.me.pose(phi, walk, STEP / 2, f.run);
     // He looks at the billboard he is reading: across at one beside the path, up at one that spans it
     const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
     const across = board && !this.overhead ? -Math.atan2(board.cz - this.z, Math.max(1, board.sign.x - x)) : 0;
     const turnBy = Math.min(1, f.dt * 6);
-    this.gaze += (clamp(across, -1.1, 1.1) * f.read * (1 - this.back) - this.gaze) * turnBy;
+    this.gaze += ((clamp(across, -1.1, 1.1) * f.read - 0.75 * this.see) * (1 - this.back) - this.gaze) * turnBy;
     this.gazeUp += ((board && this.overhead ? 0.32 : 0) * f.read - this.gazeUp) * turnBy;
     this.me.look(this.gaze, this.gazeUp);
     const up = hop(0);
@@ -1649,8 +1776,8 @@ export class WalkScene {
     }
     this.air = up > 0;
     this.settleDust(now);
-    const round = this.back * this.back * (3 - 2 * this.back);
-    this.me.root.rotation.y = this.turn * (1 - 2 * round) + Math.PI * round;
+    const about = this.back * this.back * (3 - 2 * this.back);
+    this.me.root.rotation.y = this.turn * (1 - 2 * about) + Math.PI * about;
 
     // The team waits for him at the sign where he took them on, walks with him, and stops at the crossing.
     const withMe = x > CREW.from && x < CREW.to;

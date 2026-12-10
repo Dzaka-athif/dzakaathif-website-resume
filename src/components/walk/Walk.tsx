@@ -168,6 +168,11 @@ export function Walk() {
     const youEnd = $(".wk-you-end");
     const btn = $<HTMLButtonElement>(".wk-walkbtn");
     const laneBtn = $<HTMLButtonElement>(".wk-lanebtn");
+    const sayEl = $(".wk-say");
+    const say = (words: string) => {
+      if (sayEl.textContent !== words) sayEl.textContent = words;
+      if (sayEl.hidden === !!words) sayEl.hidden = !words;
+    };
     const plates = Array.from(root.querySelectorAll<HTMLElement>("[data-sign]"));
 
     const today = Math.max(1, daysInclusive(WALK_START));
@@ -188,6 +193,17 @@ export function Walk() {
     let speed = 0;
     let run = 0;
     let jumpAt = -1e9;
+    // Past the pad: the bonus run. `push` is how long the visitor has kept asking for more at the end
+    let bonus = 0;
+    let bonusOn = false;
+    let push = 0;
+    let armed = false;
+    let blocked = false;
+    let wasAtEnd = false;
+    let atPad = false;
+    let sayUntil = 0;
+    let lastWheel = 0;
+    let wheelArmed = false;
     let lastStep = 0;
     let lastFlash = -1e9;
     let read = { w: 0, at: -1, pace: 1 };
@@ -233,25 +249,60 @@ export function Walk() {
       lastT = now;
 
       // Holding walks at a steady pace from a fractional position, so the stride stays smooth.
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const atMax = window.scrollY >= max - 1;
       if (hold && onHome.current) {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
         // Walking forward he slows to read each billboard on his path; running, he does not stop to read
         // With reduced motion there is no run and no change of pace: one gentle speed the whole way
         const slow = WALK_SPEED * read.pace;
         const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : hold > 0 ? WALK_SPEED + (slow - WALK_SPEED) * read.w : WALK_SPEED;
-        pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
-        window.scrollTo(0, pos);
+        if (bonus > 0 || (bonusOn && hold > 0 && atMax)) {
+          // Past the pad there is no page left to scroll, so the bonus run is counted on its own
+          bonus = Math.max(0, bonus + hold * pace * dt);
+        } else {
+          pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
+          window.scrollTo(0, pos);
+        }
       } else pos = window.scrollY;
+      // Scrolling back up the page ends the bonus run
+      if (!atMax) {
+        bonus = 0;
+        bonusOn = false;
+        push = 0;
+        armed = false;
+      }
       if (pos !== lastPos) {
         lastMove = now;
         lastPos = pos;
       }
       // Ease towards the scroll position so a wheel notch reads as a few strides, not a jump.
-      const target = Math.min(end, Math.max(0, pos * M_PER_PX));
+      const target = Math.min(end, Math.max(0, pos * M_PER_PX)) + bonus;
       const was = x;
       x += (target - x) * (1 - Math.exp(-dt * 13));
       if (Math.abs(target - x) < 0.0006) x = target;
-      const atEnd = x >= end - 0.02;
+      const atEnd = x >= end - 0.02 && x <= end + 0.05 && bonus === 0;
+      atPad = atEnd;
+      // Arriving ends the hold that brought him here. Asking again once he is on the pad, and keeping on asking,
+      // gets a word from him and then the bonus run
+      if (atEnd && !wasAtEnd) {
+        release();
+        blocked = true;
+        wheelArmed = false;
+      }
+      wasAtEnd = atEnd;
+      if (atEnd && !bonusOn) {
+        if (!hold) armed = true;
+        if (armed && hold > 0) push += dt;
+        else if (now - lastWheel > 300) push = Math.max(0, push - dt * 0.8);
+        if (push > 2.2) {
+          bonusOn = true;
+          push = 0;
+          jumpAt = now;
+          sayUntil = now + 1900;
+          say("OK, let's run it back.");
+        } else if (push > 0.5) say("Yo, why keep running?");
+        else if (now > sayUntil) say("");
+      } else if (now > sayUntil) say("");
 
       // The challenge path is only there to step onto once it has come out beside the road
       // and until the two paths come together again before the pad
@@ -285,10 +336,6 @@ export function Walk() {
         text(laneBtn, lane ? "← Back to the career road" : "Walk the yellow path →");
       }
       finale.classList.toggle("is-on", atEnd);
-      if (btn.disabled !== atEnd) {
-        btn.disabled = atEnd;
-        if (atEnd) release();
-      }
 
       // Sound, when it is on: a footfall for each step he takes on the ground, and the camera's shutter
       const stepNo = Math.floor(x / STEP);
@@ -307,7 +354,12 @@ export function Walk() {
       let line = `${dateOf(today, narrow)} · Day ${today} of ${YEAR_DAYS}`;
       let mine = "";
       let mineDay = 0;
-      if (onYellow && day >= 1) {
+      if (x > end + 0.6) {
+        // The bonus run: how far past today he has gone, or what he is running past
+        const past = x - end;
+        const far = past < 1000 ? `${Math.round(past)} m` : `${(past / 1000).toFixed(1)} km`;
+        line = `Bonus run · ${scene.markNear(x) ?? `${far} past today`}`;
+      } else if (onYellow && day >= 1) {
         // On the challenge path: the day he is standing on
         const d = Math.min(day, today);
         const s = steps[d - 1];
@@ -347,8 +399,11 @@ export function Walk() {
       if (!onHome.current || e.metaKey || e.ctrlKey || e.altKey) return;
       shift = e.shiftKey;
       if (FORWARD.includes(e.code)) {
-        hold = 1;
         e.preventDefault();
+        // The key still held down from the walk up to the pad does not count as asking for more
+        if (e.repeat && blocked) return;
+        blocked = false;
+        hold = 1;
       } else if (BACK.includes(e.code)) {
         hold = -1;
         e.preventDefault();
@@ -363,6 +418,23 @@ export function Walk() {
     const onKeyUp = (e: KeyboardEvent) => {
       shift = e.shiftKey;
       if (FORWARD.includes(e.code) || BACK.includes(e.code)) hold = 0;
+      if (FORWARD.includes(e.code)) blocked = false;
+    };
+    // At the end of the page the wheel has nothing left to scroll: there it asks for, and then drives, the bonus run
+    const onWheel = (e: WheelEvent) => {
+      if (!onHome.current) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY < max - 1) return;
+      const now = performance.now();
+      if (bonusOn) {
+        if (e.deltaY < 0 && bonus > 0) e.preventDefault();
+        bonus = Math.max(0, bonus + e.deltaY * M_PER_PX);
+      } else if (atPad) {
+        // The tail of the scroll that brought him here does not count: there has to be a pause first
+        if (now - lastWheel > 350) wheelArmed = true;
+        if (wheelArmed && e.deltaY > 0) push += Math.min(0.2, e.deltaY / 500);
+      }
+      lastWheel = now;
     };
     const onLane = () => {
       lane = lane ? 0 : 1;
@@ -396,6 +468,7 @@ export function Walk() {
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("blur", release);
     window.addEventListener("resize", layout);
     btn.addEventListener("pointerdown", onPointerDown);
@@ -437,6 +510,7 @@ export function Walk() {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("wheel", onWheel);
       window.removeEventListener("blur", release);
       window.removeEventListener("resize", layout);
       btn.removeEventListener("pointerdown", onPointerDown);
@@ -542,6 +616,7 @@ export function Walk() {
           </section>
         </main>
 
+        <p className="wk-say" aria-live="polite" hidden />
         <button className="wk-lanebtn" type="button" hidden>
           Walk the yellow path →
         </button>

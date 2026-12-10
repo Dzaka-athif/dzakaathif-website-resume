@@ -553,6 +553,38 @@
   color: var(--sign);
 }
 
+/* What he says when asked to keep going at the end */
+.wk-say {
+  position: absolute;
+  left: 50%;
+  bottom: 45%;
+  z-index: 5;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.45rem 0.8rem;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  font-weight: 800;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wk-say::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -0.56rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--white);
+  border-right: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  transform: translateX(-50%) rotate(45deg);
+}
+.wk.is-flat .wk-say {
+  display: none;
+}
+
 .wk-finale {
   z-index: 4;
   background: var(--sign);
