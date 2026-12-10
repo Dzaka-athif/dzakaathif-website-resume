@@ -129,6 +129,10 @@ export class WalkScene {
   private camZ = 0;
   private lane = 0;
   private turn = 0;
+  /** 0 facing up the street, 1 turned round to walk back down it. */
+  private back = 0;
+  private backTo = 0;
+  private movedAt = 0;
   private phase: number | null = null;
   private lastX = 0;
   private halfView = 1;
@@ -151,7 +155,7 @@ export class WalkScene {
   private height = 1;
 
   private me: Figure;
-  private crew: { fig: Figure; k: number }[] = [];
+  private crew: { fig: Figure; k: number; back: number }[] = [];
   /** When a speed camera last went off, for the page to give it a sound. */
   flashAt = -1e9;
   private boards: (Board | null)[] = [];
@@ -269,7 +273,7 @@ export class WalkScene {
       // The same model, but not all one height
       fig.root.scale.setScalar([0.95, 1.03, 0.91, 0.99, 1.05][i % 5]);
       this.scene.add(fig.root);
-      this.crew.push({ fig, k: i + 1 });
+      this.crew.push({ fig, k: i + 1, back: 0 });
     });
 
     this.composer = new EffectComposer(renderer);
@@ -1595,10 +1599,19 @@ export class WalkScene {
     // He covers far more ground than his legs could: a footfall every 2.4 m at a walk, more at a run. On the pad he walks on the spot.
     const onPad = atEnd;
     this.endPhase = onPad ? this.endPhase + f.dt * 7.2 : 0;
+    // Going back down the street he turns round and walks that way, rather than walking backwards.
+    // Standing still for a moment, he turns to face up the street again.
+    const dx = this.phase === null ? 0 : x - this.lastX;
+    if (Math.abs(dx) > 0.003) {
+      this.backTo = dx < 0 ? 1 : 0;
+      this.movedAt = now;
+    } else if (now - this.movedAt > 900) this.backTo = 0;
+    this.back += (this.backTo - this.back) * Math.min(1, f.dt * 9);
+    const facing = this.back > 0.5 ? -1 : 1;
     this.phase =
       this.phase === null
         ? (Math.PI * (x - (dayX(1) - STEP / 2))) / STEP
-        : this.phase + (Math.PI * (x - this.lastX)) / lerp(2.4, 6.5, f.run);
+        : this.phase + (Math.PI * dx * facing) / lerp(2.4, 6.5, f.run);
     this.lastX = x;
     const phi = this.phase + this.endPhase;
     const hop = (delay: number) => {
@@ -1613,7 +1626,7 @@ export class WalkScene {
     const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
     const across = board && !this.overhead ? -Math.atan2(board.cz - this.z, Math.max(1, board.sign.x - x)) : 0;
     const turnBy = Math.min(1, f.dt * 6);
-    this.gaze += (clamp(across, -1.1, 1.1) * f.read - this.gaze) * turnBy;
+    this.gaze += (clamp(across, -1.1, 1.1) * f.read * (1 - this.back) - this.gaze) * turnBy;
     this.gazeUp += ((board && this.overhead ? 0.32 : 0) * f.read - this.gazeUp) * turnBy;
     this.me.look(this.gaze, this.gazeUp);
     const up = hop(0);
@@ -1624,8 +1637,8 @@ export class WalkScene {
     if (foot !== this.foot && walk > 0.5 && f.pace > 4 && up === 0) {
       const sd = foot % 2 ? 1 : -1;
       const big = 0.1 + 0.1 * f.run;
-      this.puff(now, x - 0.2, ground + 0.07, z + sd * 0.13, -1.6 - 2 * r(), 0.9 + r(), sd * (0.3 + r()), big);
-      this.puff(now, x - 0.35, ground + 0.05, z + sd * 0.2, -2.4 - 2 * r(), 0.5 + r(), sd * (0.8 + r()), big * 0.65);
+      this.puff(now, x - 0.2 * facing, ground + 0.07, z + sd * 0.13, (-1.6 - 2 * r()) * facing, 0.9 + r(), sd * (0.3 + r()), big);
+      this.puff(now, x - 0.35 * facing, ground + 0.05, z + sd * 0.2, (-2.4 - 2 * r()) * facing, 0.5 + r(), sd * (0.8 + r()), big * 0.65);
     }
     this.foot = foot;
     if (this.air && up === 0 && !still) {
@@ -1636,7 +1649,8 @@ export class WalkScene {
     }
     this.air = up > 0;
     this.settleDust(now);
-    this.me.root.rotation.y = this.turn;
+    const round = this.back * this.back * (3 - 2 * this.back);
+    this.me.root.rotation.y = this.turn * (1 - 2 * round) + Math.PI * round;
 
     // The team waits for him at the sign where he took them on, walks with him, and stops at the crossing.
     const withMe = x > CREW.from && x < CREW.to;
@@ -1649,6 +1663,9 @@ export class WalkScene {
       c.fig.pose(phi + c.k * 1.7, withMe ? walk : 0, STEP / 2, f.run);
       const [dx, dz] = CREW_SPOTS[c.k - 1];
       r.position.set(cx + dx, withMe ? hop(c.k * 0.09) : 0, dz * (this.narrow ? 0.82 : 1));
+      // When he turns to walk back they turn with him, one a beat after another
+      c.back += ((withMe ? this.backTo : 0) - c.back) * Math.min(1, f.dt * (8.5 - c.k * 1.3));
+      r.rotation.y = Math.PI * c.back * c.back * (3 - 2 * c.back);
     }
 
     // The car comes past from behind in the far lane and its taillights pull away up the road.

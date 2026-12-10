@@ -131,38 +131,38 @@ const workSigns: Omit<Sign, "side" | "lane">[] = (
   [
     {
       title: "First Class Honours",
-      body: "Advanced Computing at the University of Sydney. Thesis: telling a car's make and model at night from its taillights.",
+      body: "I studied Advanced Computing at the University of Sydney. My thesis could tell a car's make and model at night from its taillights.",
       when: "2021 to Nov 2024",
       readout: "2021 to 2024 · University of Sydney",
     },
     {
       title: "Joined Lyra",
-      body: "Got in through a three-week trial: an Airtable clone in 143 commits. Lyra places engineers inside startups.",
+      body: "Lyra places engineers inside startups. I got in after a three-week trial, where I built an Airtable clone.",
       when: "Dec 2024",
       readout: "Dec 2024 · Lyra",
     },
     {
       title: "Chakra Labs' data platform",
-      body: "First placement: a SQL workspace with charts, a dataset marketplace and database sync. 263 pull requests, month by month:",
+      body: "My first client. I worked on their SQL workspace, a marketplace for datasets and database sync. Pull requests I merged each month:",
       when: "Dec 2024 to Sep 2025",
       readout: "2025 · Chakra Labs, data platform",
       extra: "chart",
     },
     {
       title: "Recorders for AI training data",
-      body: "Browser extensions that record how people do tasks on screen, and the review tools that check every submission.",
+      body: "I built browser extensions that record how people do tasks on screen, and the tools reviewers use to check each recording.",
       when: "2025",
       readout: "2025 · Collecting AI training data",
     },
     {
       title: "Took on a team",
-      body: "Five people to start, 12 to 13 at the peak. I kept shipping every day.",
+      body: "I started managing a team of five. It grew to 12 or 13 people, and I still write code every day.",
       when: "Nov 2025",
       readout: "Nov 2025 · Managing at Lyra",
     },
     {
       title: "Cloned apps for AI agents",
-      body: "Mail, calendar, chat, CRM and code hosting, rebuilt for agents to practise computer use in, with hundreds of graded tasks.",
+      body: "I rebuild everyday apps like mail, calendar and chat so AI agents can practise using a computer, and I write the tasks they are graded on.",
       when: "Since late 2025",
       readout: "Late 2025 · Environments for AI agents",
       extra: "screen",
@@ -170,7 +170,7 @@ const workSigns: Omit<Sign, "side" | "lane">[] = (
     },
     {
       title: "Safety benchmarks",
-      body: "Checking whether an agent can be tricked by instructions hidden in the data it reads.",
+      body: "I write tests that check whether an agent can be tricked by instructions hidden in the data it reads.",
       when: "2026",
       readout: "2026 · Agent safety benchmarks",
       extra: "mail",
@@ -178,9 +178,9 @@ const workSigns: Omit<Sign, "side" | "lane">[] = (
     },
     {
       title: "Walking Engineer",
-      body: "Walking 15,000 steps a day for a year, and posting it on TikTok as @walkingengineer354.",
-      when: "Since 18 Aug 2026",
-      readout: "Aug 2026 · Walking Engineer on TikTok",
+      body: "I'm walking 15,000 steps a day for a year. I post about it on TikTok as @walkingengineer354.",
+      when: "The walking started 18 Aug 2026",
+      readout: "Aug 2026 · The 15k challenge",
     },
   ] satisfies Omit<Sign, "side" | "lane" | "kind" | "x">[]
 ).map((s, i) => ({ ...s, kind: "work" as const, x: FIRST_SIGN + i * SIGN_GAP }));
@@ -195,37 +195,37 @@ const alongSigns: Omit<Sign, "side" | "lane">[] = (
   [
     {
       title: "Safety tasks for AI agents",
-      body: "Tests of whether an agent spots a hazard left in its workspace, such as a secret in a log. 31 pull requests.",
+      body: "I wrote tests of whether an agent notices something dangerous left in its workspace, like a password in a log file.",
       when: "Aug to Oct 2026",
       readout: "Aug 2026 · Safety tasks for agents",
     },
     {
-      title: "More apps, repeatable scores",
-      body: "Added a hospital records system and an accounting app to the clones. Made grading repeatable across 44 tasks: the same run now gets the same score.",
+      title: "Two more apps to practise on",
+      body: "I added a hospital records system and an accounting app. I also fixed the grading so the same run always gets the same score.",
       when: "Sep to Nov 2026",
       readout: "Autumn 2026 · Cloned apps and grading",
     },
     {
-      title: "Leading while shipping",
-      body: "A year of managing the team: planning the work, reviewing code and keeping people unblocked, with my own pull requests every day.",
+      title: "A year of managing",
+      body: "I plan the team's work, review their code and help when someone is stuck.",
       when: "Nov 2025 to now",
       readout: "A year in · Managing at Lyra",
     },
     {
-      title: "Now: the client's newest product",
-      body: "Built sharing and permissions. Made releases wait for database migrations, and stopped pages failing at the connection limit. 55 pull requests in five weeks.",
+      title: "The client's newest product",
+      body: "I built its sharing and permissions. I also made deploys wait for database migrations, and stopped pages failing when the database ran out of connections.",
       when: "Since 6 Nov 2026",
       readout: "Nov 2026 · A new product",
     },
     {
       title: "After hours",
-      body: "A rent tracker with a WhatsApp bot that reads bank-transfer screenshots, a web-novel site, and a wardrobe maker's website.",
+      body: "On the side I built a rent tracker with a WhatsApp bot that reads bank-transfer screenshots, a web-novel site and a website for a wardrobe maker.",
       when: "Side projects, 2025 to 2026",
       readout: "After hours · Side projects",
     },
     {
       title: `${PULLS.total} pull requests merged`,
-      body: `In the client's codebases over two years, plus ${PULLS.reviews} reviews of teammates' work.`,
+      body: `That's in the client's codebases over two years. I also reviewed ${PULLS.reviews} of my teammates' pull requests.`,
       when: `Dec 2024 to ${PULLS.asOf}`,
       readout: "Two years · Pull requests merged",
       extra: "tally",
@@ -241,21 +241,21 @@ const crossroads: Sign = {
   lane: 0,
   far: true,
   title: "15,000 steps a day, for a year",
-  body: "The yellow path is the challenge: one bar a day, longer for more steps, outlined when short of 15,000. Press → or the yellow button to walk it.",
+  body: "The yellow path is my step challenge. Each bar is a day, longer for more steps, and outlined if I fell short of 15,000. Press → or the yellow button to walk it.",
   when: "Day 1 · 18 Aug 2026",
   readout: "18 Aug 2026 · The 15k challenge starts",
 };
 
 /** Along the challenge path: big days, days out and round numbers. */
 const daySigns: Omit<Sign, "kind" | "x" | "side" | "lane">[] = [
-  { day: 10, title: "First short day", body: "10,980 steps. Made up for it the next day with 20,633.", when: "Day 10 · 27 Aug" },
-  { day: 19, title: "23,208 steps", body: "One of the two biggest days so far.", when: "Day 19 · 5 Sept" },
-  { day: 49, title: "Two 20k days running", body: "20,407 and 20,741 steps, between two short days.", when: "Days 48 and 49 · 4 and 5 Oct" },
-  { day: 61, title: "One million steps", body: "Two months in.", when: "Day 61 · 17 Oct" },
+  { day: 10, title: "First short day", body: "I only got 10,980 steps. I made up for it the next day with 20,633.", when: "Day 10 · 27 Aug" },
+  { day: 19, title: "23,208 steps", body: "One of my two biggest days so far.", when: "Day 19 · 5 Sept" },
+  { day: 49, title: "Two 20k days running", body: "I walked 20,407 and 20,741 steps, right between two short days.", when: "Days 48 and 49 · 4 and 5 Oct" },
+  { day: 61, title: "One million steps", body: "It took two months.", when: "Day 61 · 17 Oct" },
   {
     day: KAMAY_DAY,
     title: "A day out at Kamay",
-    body: "Stepped off the walking pad for a day. 23,214 steps, the biggest day yet.",
+    body: "I left the walking pad at home and walked around Kamay. 23,214 steps, my biggest day yet.",
     when: "Day 96 · Sat 21 Nov · Kamay Botany Bay",
   },
 ];

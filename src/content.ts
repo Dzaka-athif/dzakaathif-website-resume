@@ -95,9 +95,9 @@ export const work: Entry[] = [
     period: "Dec 2024 to now",
     tags: ["Leadership", "TypeScript", "Python", "Next.js"],
     points: [
-      "Lyra places engineers inside fast-moving startups. As a Forward Deployed Engineer I join a client's team, ship in their codebase and own features end to end.",
-      "Joined as a Junior Forward Deployed Engineer in Dec 2024. In Nov 2025 I took on management too, starting with a team of 5 and leading 12–13 people at the peak.",
-      "I still ship every day while managing: planning the work, reviewing code and keeping the team unblocked.",
+      "Lyra places engineers inside startups. I join a client's team, work in their codebase and take features from start to finish.",
+      "I joined as a Junior Forward Deployed Engineer in Dec 2024. In Nov 2025 I started managing as well. The team was 5 people at first and grew to 12 or 13.",
+      "I plan the team's work, review their code and help when someone is stuck, and I still write code every day.",
     ],
   },
   {
@@ -109,7 +109,7 @@ export const work: Entry[] = [
       "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases, and 858 pull requests merged plus 191 reviews of teammates' work as of 10 Dec 2026.",
       "Started on their data platform: a SQL workspace with charts, a marketplace for sharing datasets, and database sync, plus a full design refresh.",
       "Built browser extensions and the web apps behind them for collecting AI training data: screen and page recording for contributors, and the review tools that check every submission.",
-      "Since late 2025, building high-fidelity clones of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
+      "Since late 2025, building close copies of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
       "Since Nov 2026, on their newest product: sharing and permissions, safer deploys and its look.",
       "Also writing safety benchmarks that check whether agents can be tricked into risky actions, such as following instructions hidden in the data they read.",
     ],
@@ -152,19 +152,19 @@ export const projects: Entry[] = [
   {
     title: "Walking Engineer",
     role: "TikTok · @walkingengineer354",
-    period: "Since Aug 2026",
+    period: "2026",
     tags: ["TikTok", "Walking"],
     streakSince: "2026-08-18",
     streakLabel: "days into walking 15,000 steps a day for a year",
     streakFallback: 115,
-    points: ["Short videos about walking every day: the routes, the step counts and keeping the challenge going."],
+    points: ["Short videos about each day's walk and how many steps I got."],
     link: "https://www.tiktok.com/@walkingengineer354",
   },
 ];
 
 export const personal = {
   about: [
-    "I'm a software engineer in Sydney who likes solving real-world problems with code. I mostly work in Next.js and TypeScript, and I enjoy building efficient, scalable things with good people.",
+    "I'm a software engineer in Sydney. I mostly work in Next.js and TypeScript, and I walk 15,000 steps a day.",
   ],
   education: {
     school: "University of Sydney",
@@ -172,7 +172,7 @@ export const personal = {
     period: "Feb 2021 to Nov 2024",
     notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
     thesis:
-      "Honours thesis: recognising a car's make and model at night from its taillight outline. A lightweight classical-ML approach (KNN, SVM) that matched ResNet50 and VGG16 accuracy at a fraction of the compute.",
+      "Honours thesis: recognising a car's make and model at night from its taillight outline. It used simple classical models (KNN, SVM) and matched the accuracy of ResNet50 and VGG16 with far less compute.",
   },
   skills: ["Next.js", "TypeScript", "Python", "C", "Java", "PostgreSQL", "Machine learning", "OOP & SOLID", "Data structures"],
 };
