@@ -9,7 +9,7 @@ export const profile = {
   links: {
     github: "https://github.com/Dzaka-athif",
     linkedin: "https://www.linkedin.com/in/dzaka-athif-a06334205/",
-    tiktok: "https://www.tiktok.com/@randomlife1804",
+    tiktok: "https://www.tiktok.com/@walkingengineer354",
   },
   tiktokName: "Walking Engineer",
 };
@@ -92,24 +92,25 @@ export const work: Entry[] = [
   {
     title: "Lyra",
     role: "Forward Deployed Engineer",
-    period: "Dec 2024 → now",
+    period: "Dec 2024 to now",
     tags: ["Leadership", "TypeScript", "Python", "Next.js"],
     points: [
-      "Lyra places engineers inside fast-moving startups. As a Forward Deployed Engineer I join a client's team, ship in their codebase and own features end to end.",
-      "Joined as a Junior Forward Deployed Engineer in Dec 2024. In Nov 2025 I took on management too, starting with a team of 5 and leading 12–13 people at the peak.",
-      "I still ship every day while managing: planning the work, reviewing code and keeping the team unblocked.",
+      "Lyra places engineers inside startups. I join a client's team, work in their codebase and take features from start to finish.",
+      "I joined as a Junior Forward Deployed Engineer in Dec 2024. In Nov 2025 I started managing as well. The team was 5 people at first and grew to 12 or 13.",
+      "I plan the team's work, review their code and help when someone is stuck, and I still write code every day.",
     ],
   },
   {
     title: "Chakra Labs",
     role: "Software Engineer (contract, via Lyra)",
-    period: "Dec 2024 → now",
+    period: "Dec 2024 to now",
     tags: ["Next.js", "TypeScript", "Python", "Playwright", "AI agents"],
     points: [
-      "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases.",
+      "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases, and 858 pull requests merged plus 191 reviews of teammates' work as of 10 Dec 2026.",
       "Started on their data platform: a SQL workspace with charts, a marketplace for sharing datasets, and database sync, plus a full design refresh.",
       "Built browser extensions and the web apps behind them for collecting AI training data: screen and page recording for contributors, and the review tools that check every submission.",
-      "Since late 2025, building high-fidelity clones of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
+      "Since late 2025, building close copies of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
+      "Since Nov 2026, on their newest product: sharing and permissions, safer deploys and its look.",
       "Also writing safety benchmarks that check whether agents can be tricked into risky actions, such as following instructions hidden in the data they read.",
     ],
   },
@@ -118,39 +119,60 @@ export const work: Entry[] = [
 export const projects: Entry[] = [
   {
     title: "This site",
-    period: "Nov 2026",
+    period: "Since Nov 2026",
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
-      "A four-room house you can walk around, rendered with three.js at low resolution with edge outlines and an ordered dither so it reads as pixel art.",
-      "Furniture from Kenney's CC0 Furniture Kit; the car, gym gear and the little guy are hand-built from blocks.",
+      "Two paths you walk up by scrolling, seen from behind me. The white one is my career, with the work on signs either side. The yellow one runs beside it, a step across: my 15,000-steps-a-day challenge, with one bar across the path for each day, as long as that day's steps.",
+      "3D pixel art in three.js: a low-resolution render with outlines and dithering. The walker, the trees and the cars are voxel models sculpted in code. The walker is modelled on me, and my team is the same model in other clothes.",
+      "The first version, a pixel-art house with furniture from Kenney's CC0 Furniture Kit, is still at dzakaathif.com/house.",
     ],
     link: "https://github.com/Dzaka-athif/dzakaathif-website-resume",
   },
   {
+    title: "Rent tracker with a WhatsApp bot",
+    period: "Nov 2026",
+    tags: ["Next.js", "TypeScript", "WhatsApp", "Claude"],
+    points: [
+      "Rent tracking for two rental houses: a public status page in Bahasa Indonesia, an admin area, and polite automatic reminders.",
+      "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
+    ],
+  },
+  {
+    title: "Web-novel site",
+    period: "2025 to 2026",
+    tags: ["Next.js", "tRPC", "Prisma"],
+    points: ["A site for hosting and reading novels, built on the T3 stack."],
+  },
+  {
+    title: "Wardrobe maker's website",
+    period: "2025",
+    tags: ["Next.js", "TypeScript"],
+    points: ["A product showcase for a built-in wardrobe company."],
+  },
+  {
     title: "Walking Engineer",
-    role: "TikTok · @randomlife1804",
-    period: "Since Aug 2026",
+    role: "TikTok · @walkingengineer354",
+    period: "2026",
     tags: ["TikTok", "Walking"],
     streakSince: "2026-08-18",
-    streakLabel: "days of 15,000+ steps and counting",
-    streakFallback: 79,
-    points: ["Short videos about walking every day: the routes, the step counts and keeping the streak alive."],
-    link: "https://www.tiktok.com/@randomlife1804",
+    streakLabel: "days into walking 15,000 steps a day for a year",
+    streakFallback: 115,
+    points: ["Short videos about each day's walk and how many steps I got."],
+    link: "https://www.tiktok.com/@walkingengineer354",
   },
 ];
 
 export const personal = {
   about: [
-    "I'm a software engineer in Sydney who likes solving real-world problems with code. I mostly work in Next.js and TypeScript, and I enjoy building efficient, scalable things with good people.",
-    "TODO: anything else you'd like people to know (where you're from, what you're into).",
+    "I'm a software engineer in Sydney. I mostly work in Next.js and TypeScript, and I walk 15,000 steps a day.",
   ],
   education: {
     school: "University of Sydney",
     degree: "Bachelor of Advanced Computing (Honours), Software Development and Computer Science",
-    period: "Feb 2021 → Nov 2024",
+    period: "Feb 2021 to Nov 2024",
     notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
     thesis:
-      "Honours thesis: recognising a car's make and model at night from its taillight outline. A lightweight classical-ML approach (KNN, SVM) that matched ResNet50 and VGG16 accuracy at a fraction of the compute.",
+      "Honours thesis: recognising a car's make and model at night from its taillight outline. It used simple classical models (KNN, SVM) and matched the accuracy of ResNet50 and VGG16 with far less compute.",
   },
   skills: ["Next.js", "TypeScript", "Python", "C", "Java", "PostgreSQL", "Machine learning", "OOP & SOLID", "Data structures"],
 };
@@ -161,13 +183,13 @@ export const hobbies: Entry[] = [
     period: "Every day since 18 Aug 2026",
     tags: ["15k steps a day"],
     streakSince: "2026-08-18",
-    streakLabel: "days in a row of 15,000+ steps",
-    streakFallback: 79,
+    streakLabel: "days into the 15k-a-day challenge",
+    streakFallback: 115,
     points: [
-      "At least 15,000 steps every single day.",
+      "Aiming for 15,000 steps a day for a year. Four short days so far, each made up the day before or after.",
       "I post the walks on TikTok as Walking Engineer.",
     ],
-    link: "https://www.tiktok.com/@randomlife1804",
+    link: "https://www.tiktok.com/@walkingengineer354",
   },
   {
     title: "Gym",

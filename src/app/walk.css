@@ -1,0 +1,901 @@
+/* The walk: everything laid over the 3D street. The scene itself is in components/walk/WalkScene.ts. */
+
+.wk {
+  --pad: clamp(1rem, 3.5vw, 3rem);
+  --hud: 3.5rem;
+  --top: 3.25rem;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --mono: var(--font-overpass-mono), ui-monospace, monospace;
+  /* one pixel of the street's render, so the plates' stepped corners sit on the same grid */
+  --px: 4px;
+  --notch: polygon(
+    var(--px) 0,
+    calc(100% - var(--px)) 0,
+    calc(100% - var(--px)) var(--px),
+    100% var(--px),
+    100% calc(100% - var(--px)),
+    calc(100% - var(--px)) calc(100% - var(--px)),
+    calc(100% - var(--px)) 100%,
+    var(--px) 100%,
+    var(--px) calc(100% - var(--px)),
+    0 calc(100% - var(--px)),
+    0 var(--px),
+    var(--px) var(--px)
+  );
+  color: var(--ink);
+}
+.wk a {
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+.wk :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.wk-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  background: linear-gradient(var(--sky-1), var(--sky-2) 38%);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.wk-canvas,
+.wk-canvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wk-canvas canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+/* The street comes up out of the dark once it is ready to draw */
+.wk-canvas {
+  opacity: 0;
+  transition: opacity 0.9s var(--ease);
+}
+.wk.is-live .wk-canvas {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-canvas {
+    transition: none;
+  }
+}
+
+.wk-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 6;
+  height: var(--top);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 var(--pad);
+  background: var(--ink);
+  color: var(--white);
+}
+.wk-bar :focus-visible {
+  outline-color: var(--sign);
+}
+.wk-me {
+  font-weight: 800;
+  text-decoration: none;
+}
+.wk-bar nav {
+  display: flex;
+  gap: 1.4rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.wk-bar nav a {
+  text-decoration-color: color-mix(in oklab, var(--white) 45%, transparent);
+  transition: text-decoration-color 0.18s var(--ease);
+}
+.wk-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 2px solid color-mix(in oklab, var(--white) 45%, transparent);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.18s var(--ease);
+}
+.wk-sound:hover,
+.wk-sound[aria-pressed="true"] {
+  border-color: var(--sign);
+}
+.wk-sound svg {
+  width: 1rem;
+  height: 1rem;
+}
+.wk-bar nav {
+  align-items: center;
+}
+.wk-bar nav a:hover {
+  text-decoration-color: var(--sign);
+}
+
+.wk-main {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* The opening words and the ending are plates too, the same as the signs */
+.wk-intro,
+.wk-finale {
+  position: absolute;
+  top: calc(var(--top) + clamp(0.9rem, 4vh, 2.2rem));
+  left: var(--pad);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--pad));
+  padding: calc(1rem + 9px) calc(1.15rem + 9px) calc(1.05rem + 9px);
+  background: var(--white);
+  box-shadow:
+    inset 0 0 0 6px var(--white),
+    inset 0 0 0 9px var(--ink);
+  clip-path: var(--notch);
+}
+.wk-intro,
+.wk-finale {
+  z-index: 400; /* over the sign plates, which stack by distance */
+}
+.wk-intro {
+  will-change: transform;
+}
+.wk-intro h1 {
+  margin: 0;
+  max-width: 19ch;
+  font-weight: 800;
+  font-size: clamp(1.55rem, 3.3vw, 2.7rem);
+  line-height: 1.08;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.wk-intro p {
+  margin: 0.7rem 0 0;
+  max-width: 40ch;
+  color: var(--ink-2);
+}
+.wk-keys {
+  max-width: none !important;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  font-weight: 700;
+  color: var(--ink) !important;
+}
+.wk-narrow {
+  display: none;
+}
+.wk-keys svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.wk-keys kbd {
+  font: inherit;
+  padding: 0 0.4rem;
+  border: 2px solid var(--ink);
+  line-height: 1.3;
+}
+
+/* Signs: the words are painted on the billboards in the scene. These plates carry the same words for
+   screen readers, out of sight; without WebGL they are the page (see is-flat). */
+.wk-signs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-sign {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: min(var(--w, 19.5rem), 82vw);
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.wk-sign-wide {
+  --w: 22rem;
+}
+.wk-plate {
+  padding: 6px;
+  background: var(--white);
+  clip-path: var(--notch);
+}
+.wk-plate > div {
+  border: 3px solid var(--ink);
+  padding: 0.7rem 0.85rem 0.6rem;
+}
+.wk-sign-walk .wk-plate {
+  background: var(--sign);
+}
+.wk-plate h2 {
+  margin: 0;
+  font-weight: 900;
+  font-size: 1.25rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.wk-plate p {
+  margin: 0.35rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.wk-plate .wk-when {
+  margin-top: 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.wk-sign-walk .wk-when {
+  color: var(--sign-2);
+}
+
+/* Small scenes inside signs */
+.wk-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 2.9rem;
+  margin-top: 0.6rem;
+  border-bottom: 2px solid var(--ink);
+}
+.wk-chart i {
+  flex: 1;
+  max-width: 1.5rem;
+  height: var(--v);
+  background: var(--ink);
+}
+.wk-screen {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 0.65rem;
+  padding: 6px;
+  background: #dfe5e9;
+}
+.wk-app {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  height: 4.4rem;
+  padding: 5px 6px;
+  background: var(--white);
+  outline: 3px solid transparent;
+}
+.wk-app b {
+  font-size: 0.66rem;
+  line-height: 1.2;
+  font-weight: 800;
+}
+.wk-app span {
+  height: 5px;
+  background: #c9d1d7;
+}
+.wk-app span:nth-of-type(1) {
+  width: 70%;
+}
+.wk-app span:nth-of-type(2) {
+  width: 88%;
+}
+.wk-app span:nth-of-type(3) {
+  width: 50%;
+}
+.wk-cursor {
+  position: absolute;
+  left: 6%;
+  top: 82%;
+  width: 1.05rem;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+.wk-plate .wk-verdict {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  margin: 0;
+  padding: 0.1rem 0.5rem;
+  background: #0f7a41;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.wk-mail {
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  background: #e6ebee;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+.wk-mail span {
+  display: block;
+}
+.wk-mail .wk-inj {
+  margin: 0.15rem -0.25rem;
+  padding: 0 0.25rem;
+  background: #ffd5cd;
+  color: #8a1f12;
+}
+.wk-tally {
+  display: grid;
+  gap: 4px;
+  margin: 0.6rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+.wk-tally div {
+  display: grid;
+  grid-template-columns: 2.6rem 1fr;
+  align-items: center;
+}
+.wk-tally dd {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+}
+.wk-tally i {
+  height: 0.7rem;
+  width: max(3px, calc(var(--v) * (100% - 2.6rem)));
+  background: var(--ink);
+}
+.wk-plate .wk-ask {
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wk-keys svg {
+    animation: wk-nudge 1.4s var(--ease) infinite;
+  }
+  @keyframes wk-nudge {
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+  .wk-cursor {
+    animation: wk-agent 7s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+  @keyframes wk-agent {
+    0%,
+    100% {
+      left: 6%;
+      top: 82%;
+    }
+    16%,
+    30% {
+      left: 14%;
+      top: 42%;
+    }
+    44%,
+    58% {
+      left: 48%;
+      top: 58%;
+    }
+    72%,
+    90% {
+      left: 80%;
+      top: 46%;
+    }
+  }
+  .wk-app {
+    animation: wk-hit 7s linear infinite;
+    animation-delay: calc(var(--n) * 1.96s + 1.2s);
+  }
+  @keyframes wk-hit {
+    0%,
+    12% {
+      outline-color: var(--go);
+    }
+    13%,
+    100% {
+      outline-color: transparent;
+    }
+  }
+  .wk-verdict {
+    animation: wk-verdict 7s linear infinite;
+  }
+  @keyframes wk-verdict {
+    0%,
+    84% {
+      opacity: 0;
+      transform: scale(0.8);
+    }
+    87%,
+    97% {
+      opacity: 1;
+      transform: none;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  .wk-mail .wk-inj {
+    animation: wk-blink 1.6s steps(2, jump-none) infinite;
+  }
+  @keyframes wk-blink {
+    50% {
+      background: #ffb3a6;
+    }
+  }
+}
+
+.wk-walkbtn {
+  position: absolute;
+  z-index: 6;
+  right: var(--pad);
+  bottom: calc(var(--hud) + 1rem);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3.25rem;
+  padding: 0 1.15rem 0 0.9rem;
+  border: 3px solid var(--ink);
+  background: var(--sign);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    transform 0.14s var(--ease),
+    background-color 0.14s var(--ease);
+}
+.wk-walkbtn:disabled {
+  visibility: hidden;
+}
+/* Above it once the yellow path is there: step across to it, or back */
+.wk-lanebtn {
+  position: absolute;
+  z-index: 6;
+  right: var(--pad);
+  bottom: calc(var(--hud) + 4.85rem);
+  height: 2.75rem;
+  padding: 0 0.9rem;
+  border: 3px solid var(--ink);
+  /* The colour of the path it takes him to */
+  background: var(--sign);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease);
+}
+.wk-lanebtn[hidden] {
+  display: none;
+}
+.wk-lanebtn:hover {
+  background: #ffdf57;
+}
+.wk-lanebtn[data-lane="1"] {
+  background: var(--white);
+}
+.wk-lanebtn[data-lane="1"]:hover {
+  background: var(--concrete, #e9edef);
+}
+.wk-walkbtn svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.wk-walkbtn:hover {
+  background: #ffdf57;
+}
+.wk-walkbtn.is-down {
+  transform: scale(0.95);
+  background: var(--white);
+}
+
+.wk-hud {
+  position: absolute;
+  z-index: 5;
+  inset: auto 0 0 0;
+  height: var(--hud);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 var(--pad);
+  background: var(--ink);
+  color: var(--white);
+  font-family: var(--mono);
+  font-size: clamp(0.72rem, 2.4vw, 0.95rem);
+}
+.wk-where {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wk-count {
+  display: flex;
+  align-items: center;
+  gap: 1.1em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* His speed: the one figure in the bar that changes all the time, so it has a fixed place to sit */
+.wk-count i {
+  min-width: 5.6em;
+  padding: 0.12em 0.5em 0.06em;
+  font-style: normal;
+  font-weight: 500;
+  text-align: right;
+  color: var(--ink);
+  background: var(--white);
+}
+.wk-count i small {
+  font-size: 0.8em;
+}
+.wk-count i.is-over {
+  background: var(--sign);
+}
+.wk-count em {
+  font-style: normal;
+}
+.wk-count b {
+  font-weight: 500;
+  color: var(--sign);
+}
+
+/* The run past the pad. On it the street takes swipes and taps, so nothing scrolls under a finger */
+.wk.is-game .wk-stage {
+  touch-action: none;
+}
+.wk.is-game .wk-walkbtn,
+.wk.is-game .wk-lanebtn {
+  display: none;
+}
+/* The walk's own counts stop mattering on the run. They keep their room, so the bar does not change height */
+.wk.is-game .wk-count {
+  visibility: hidden;
+}
+.wk-play {
+  margin: 0.3rem 0 -0.5rem !important;
+}
+.wk-playbtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.wk-playbtn:hover {
+  text-decoration-color: var(--sign-2, var(--ink-2));
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-play {
+    display: none;
+  }
+}
+/* How far he has got, and the way out */
+.wk-run {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--top) + 0.8rem);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.4rem 0.4rem 0.4rem 0.9rem;
+  background: var(--ink);
+  color: var(--white);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.wk-run[hidden] {
+  display: none;
+}
+.wk-run :focus-visible {
+  outline-color: var(--sign);
+}
+.wk-run-m {
+  margin: 0;
+  min-width: 4.6em;
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: var(--sign);
+}
+.wk-run-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 2px solid var(--white);
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.wk-run-stop:hover {
+  background: var(--white);
+  color: var(--ink);
+}
+.wk-run-stop kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0 0.3rem;
+  border: 1.5px solid currentColor;
+}
+
+/* The two rules of the run, on a plate beside him while he waits on the line */
+.wk-rules {
+  position: absolute;
+  left: 50%;
+  bottom: 46%;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.55rem;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--pad));
+  padding: 0.8rem 1rem 0.75rem;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  font-weight: 600;
+  pointer-events: none;
+}
+.wk-rules[hidden] {
+  display: none;
+}
+.wk-rules p {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+.wk-rules-pic {
+  flex: none;
+  width: 3rem;
+  height: 2rem;
+}
+.wk-rules kbd,
+.wk-btn kbd {
+  font: inherit;
+  padding: 0 0.4rem;
+  border: 2px solid currentColor;
+  line-height: 1.3;
+}
+.wk-rules-go {
+  margin-top: 0.15rem !important;
+  padding-top: 0.6rem;
+  border-top: 2px solid var(--ink);
+  font-weight: 800;
+}
+.wk-btn kbd {
+  margin-left: 0.6rem;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+/* The plate that ends a run takes the keys when it comes up; it is not itself something to press */
+.wk-over:focus {
+  outline: none;
+}
+button.wk-btn {
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* What he says when asked to keep going at the end */
+.wk-say {
+  position: absolute;
+  left: 50%;
+  bottom: 45%;
+  z-index: 5;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.45rem 0.8rem;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  font-weight: 800;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wk-say::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -0.56rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--white);
+  border-right: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  transform: translateX(-50%) rotate(45deg);
+}
+.wk.is-flat .wk-say {
+  display: none;
+}
+
+.wk-finale {
+  z-index: 4;
+  background: var(--sign);
+  box-shadow:
+    inset 0 0 0 6px var(--sign),
+    inset 0 0 0 9px var(--ink);
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.4s var(--ease),
+    transform 0.5s var(--ease);
+}
+.wk-finale.is-on {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.wk-finale h2 {
+  margin: 0;
+  text-wrap: balance;
+  font-weight: 900;
+  font-size: clamp(1.9rem, 4.4vw, 3.4rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.wk-finale p {
+  margin: 0.7rem 0 0;
+  max-width: 42ch;
+}
+.wk-doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+}
+.wk-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.9rem;
+  padding: 0 1.1rem;
+  border: 2px solid var(--ink);
+  background: var(--white);
+  font-weight: 800;
+  text-decoration: none;
+  transition:
+    background-color 0.18s var(--ease),
+    color 0.18s var(--ease);
+}
+.wk-btn-solid {
+  background: var(--ink);
+  color: var(--white) !important;
+}
+.wk-btn-solid:hover {
+  background: var(--sign);
+  color: var(--ink) !important;
+}
+.wk-btn:not(.wk-btn-solid):hover {
+  background: var(--ink);
+  color: var(--white) !important;
+}
+
+@media (max-width: 40rem) {
+  .wk {
+    --hud: 4.1rem;
+  }
+  .wk-opt,
+  .wk-wide {
+    display: none;
+  }
+  .wk-narrow {
+    display: inline;
+  }
+  /* Two lines, so both counts keep their labels */
+  .wk-hud {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.2rem;
+  }
+  .wk-sign {
+    --w: 17rem;
+  }
+  .wk-sign-wide {
+    --w: 18.5rem;
+  }
+  .wk-plate > div {
+    padding: 0.6rem 0.75rem 0.5rem;
+  }
+  .wk-plate h2 {
+    font-size: 1.15rem;
+  }
+  .wk-plate p {
+    font-size: 0.9rem;
+  }
+  .wk-app {
+    height: 3.6rem;
+  }
+  /* The résumé gets a row to itself, the other two share the next */
+  .wk-doors .wk-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .wk-doors .wk-btn-solid {
+    flex-basis: 100%;
+  }
+}
+
+/* No WebGL: the same content as a plain page, in reading order */
+.wk.is-flat .wk-stage {
+  position: static;
+  height: auto;
+  overflow: visible;
+  user-select: auto;
+  -webkit-user-select: auto;
+}
+.wk.is-flat .wk-main {
+  position: static;
+  pointer-events: auto;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: calc(var(--top) + 2.5rem) var(--pad) 5rem;
+}
+.wk.is-flat .wk-intro,
+.wk.is-flat .wk-finale {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+}
+.wk.is-flat .wk-intro,
+.wk.is-flat .wk-finale,
+.wk.is-flat .wk-sign {
+  clip-path: none;
+  position: static;
+  transform: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+  width: auto;
+  max-width: none;
+  pointer-events: auto;
+}
+.wk.is-flat .wk-bar {
+  position: fixed;
+}
+.wk.is-flat .wk-signs {
+  display: grid;
+  gap: 1rem;
+  margin: 2.5rem 0;
+}
+.wk.is-flat .wk-keys,
+.wk.is-flat .wk-canvas,
+.wk.is-flat .wk-walkbtn,
+.wk.is-flat .wk-lanebtn,
+.wk.is-flat .wk-hud {
+  display: none;
+}
+.wk.is-flat .wk-finale.wk-over,
+.wk.is-flat .wk-play,
+.wk.is-flat .wk-rules,
+.wk.is-flat .wk-run {
+  display: none;
+}

@@ -27,7 +27,7 @@ export function RoomLauncher() {
 
   // Enter on the landing page walks in (not while the résumé overlay is open)
   useEffect(() => {
-    if (playing || pathname !== "/") return;
+    if (playing || pathname !== "/house") return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;

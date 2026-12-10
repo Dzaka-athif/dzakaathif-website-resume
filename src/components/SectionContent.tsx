@@ -41,9 +41,7 @@ function EntryCard({ entry }: { entry: Entry }) {
       <ul className="mt-3 space-y-1.5 text-[15px] leading-relaxed text-ink/90">
         {entry.points.map((p) => (
           <li key={p} className="flex gap-2">
-            <span aria-hidden className="text-ink-dim">
-              ▸
-            </span>
+            <span aria-hidden className="mt-[0.62em] h-1.5 w-1.5 shrink-0 bg-ink-dim" />
             <span className={p.includes("TODO") ? "text-ink-dim italic" : undefined}>{p}</span>
           </li>
         ))}
@@ -122,7 +120,7 @@ export function SectionContent({ id }: { id: SectionId }) {
             <li>
               <span className="text-ink-dim">TikTok · </span>
               <a className="underline decoration-2 underline-offset-4" href={profile.links.tiktok} target="_blank" rel="noreferrer">
-                {profile.tiktokName} (@randomlife1804)
+                {profile.tiktokName} (@walkingengineer354)
               </a>
               <span className="text-ink-dim">, my daily walks</span>
             </li>
