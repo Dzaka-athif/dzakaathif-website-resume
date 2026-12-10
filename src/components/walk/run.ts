@@ -31,12 +31,25 @@ export const RUN = {
   jump: 0.5,
   /** Seconds a roll lasts, from going down to being up and running again. */
   roll: 0.75,
+  /** Seconds into a roll when all of him is below the bar, which hangs BAR metres up, and when he comes up past it.
+      Kept in step with rollClip, which says how the roll is played. */
+  under: [0.11, 0.5],
+  /** Seconds he is unsteady after running into the edge of the road. Running into it again in that time stops him. */
+  stagger: 1,
 };
 
-/** Two things stand on the lanes, and they look nothing alike: cones are low and he jumps them, a barrier is tall and he goes round it. */
-export type Kind = "cones" | "barrier";
-export const KINDS: Kind[] = ["cones", "barrier"];
-export const LOW: Record<Kind, boolean> = { cones: true, barrier: false };
+/**
+ * Three things stand on the lanes, and they look nothing alike: cones are low and he jumps them, a barrier is tall
+ * and he goes round it, and a bar hangs across at chest height and he rolls under it.
+ */
+export type Kind = "cones" | "barrier" | "bar";
+/** How high the underside of the bar is, in metres. */
+export const BAR = 1.2;
+/** How far into the roll clip he is at p, 0 to 1 through the roll: quickly down, a long while low, and up again. */
+export const rollClip = (p: number) => (p < 0.12 ? (p / 0.12) * 0.14 : p < 0.7 ? 0.14 + ((p - 0.12) / 0.58) * 0.45 : 0.59 + ((p - 0.7) / 0.3) * 0.41);
+export const KINDS: Kind[] = ["cones", "barrier", "bar"];
+/** What gets him past each: over it, round it, or under it. */
+export const PAST: Record<Kind, "jump" | "round" | "roll"> = { cones: "jump", barrier: "round", bar: "roll" };
 /** One row across the three lanes, left to right. */
 export type Row = { d: number; kinds: (Kind | null)[] };
 export type Hit = { kind: Kind; d: number; lane: number };
@@ -61,7 +74,8 @@ const sightseeing = (d: number) => {
 
 /**
  * A course that is laid out as far ahead as it is asked for. One lane in every row is always clear.
- * A first run opens with three rows that are always the same, one thing to learn in each: cones, a barrier, then both.
+ * A first run opens with four rows that are always the same, one thing to learn in each: cones, a barrier, a bar,
+ * then cones and a barrier together.
  */
 export function course(seed: number, teach = false) {
   let s = seed >>> 0;
@@ -76,8 +90,13 @@ export function course(seed: number, teach = false) {
   let d = RUN.clear;
   let open = 1;
   if (teach) {
-    rows.push({ d, kinds: [null, "cones", null] }, { d: d + 20, kinds: [null, "barrier", null] }, { d: d + 40, kinds: ["barrier", "cones", null] });
-    d += 62;
+    rows.push(
+      { d, kinds: [null, "cones", null] },
+      { d: d + 20, kinds: [null, "barrier", null] },
+      { d: d + 40, kinds: [null, "bar", null] },
+      { d: d + 60, kinds: ["barrier", "cones", null] },
+    );
+    d += 82;
     open = 2;
   }
   return {
@@ -95,7 +114,8 @@ export function course(seed: number, teach = false) {
           const busy = 0.5 + 0.35 * Math.min(1, d / 1200);
           const kinds: (Kind | null)[] = [0, 1, 2].map((lane) => {
             if (lane === open || rnd() > busy) return null;
-            return rnd() < 0.45 ? "cones" : "barrier";
+            const r = rnd();
+            return r < 0.38 ? "cones" : r < 0.62 ? "bar" : "barrier";
           });
           if (!kinds.some(Boolean)) kinds[open === 1 ? (rnd() < 0.5 ? 0 : 2) : 1] = "cones";
           rows.push({ d, kinds });
@@ -106,9 +126,14 @@ export function course(seed: number, teach = false) {
   };
 }
 
-/** What he runs into between two moments, if anything. `side` is his lane, -1 to 1; `air` how long he has been off the ground. */
-export function hit(rows: Row[], from: number, to: number, side: number, air: number): Hit | null {
+/**
+ * What he runs into between two moments, if anything. `side` is his lane, -1 to 1; `air` how long he has been off
+ * the ground; `roll` how long he has been rolling, or less than 0 when he is not.
+ */
+export function hit(rows: Row[], from: number, to: number, side: number, air: number, roll = -1): Hit | null {
   const clearsLow = air > 0.07 && air < RUN.jump - 0.07;
+  // Rolling, he is down below the bar from just after he goes down until he starts to come up
+  const underHigh = roll > RUN.under[0] && roll < RUN.under[1];
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     if (row.d < from - 0.45) break;
@@ -117,7 +142,7 @@ export function hit(rows: Row[], from: number, to: number, side: number, air: nu
       const kind = row.kinds[lane];
       // Clear of it by about a shoulder's width is clear
       if (!kind || Math.abs(side - (lane - 1)) * RUN.lane > 0.64) continue;
-      if (LOW[kind] && clearsLow) continue;
+      if ((PAST[kind] === "jump" && clearsLow) || (PAST[kind] === "roll" && underHigh)) continue;
       return { kind, d: row.d, lane };
     }
   }

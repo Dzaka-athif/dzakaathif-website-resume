@@ -90,10 +90,15 @@ export class Figure {
 
   /**
    * Lay part of a clip over the pose he is in: u runs 0 to 1 through it, and w is how much of it shows.
-   * Several can be laid one over another; the last is on top. Does nothing before the clips have loaded.
+   * Several can be laid one over another; the last is on top. With `arms`, only his arms take it up.
+   * Does nothing before the clips have loaded.
    */
-  act(name: ClipName, u: number, w: number) {
+  act(name: ClipName, u: number, w: number, arms = false) {
     if (w <= 0.001 || !sample(name, u, this.tmp[0])) return;
+    if (arms) {
+      // The arms are the last four joints of a frame: lay the rest of the clip's frame over with what he has now
+      this.tmp[0].set(this.cur.subarray(0, FRAME - 16));
+    }
     mix(this.cur, this.tmp[0], Math.min(1, w), this.cur);
     this.commit();
   }

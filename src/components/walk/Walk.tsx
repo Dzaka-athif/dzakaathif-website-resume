@@ -8,7 +8,7 @@ import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
 import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
-import { LOW, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
+import { PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
 import { WalkSound } from "./sound";
 
 /** Metres walked per pixel scrolled. */
@@ -132,7 +132,7 @@ const WalkerIcon = () => (
   </svg>
 );
 
-/* The two things on the lanes of the run, drawn the way they stand in the street */
+/* The three things on the lanes of the run, drawn the way they stand in the street */
 const ConeIcon = () => (
   <svg className="wk-rules-pic" viewBox="0 0 24 16" aria-hidden shapeRendering="crispEdges">
     {[1, 9, 17].map((x) => (
@@ -151,6 +151,16 @@ const BarrierIcon = () => (
     <rect x="5.5" y="2" width="13" height="6" fill="#fbfcfc" />
     <path d="M5.5 8l3-6h3l-3 6zM11.5 8l3-6h3l-3 6z" fill="#d8232a" />
     <rect x="2" y="15" width="20" height="1" fill="#0f1114" />
+  </svg>
+);
+const BarIcon = () => (
+  <svg className="wk-rules-pic" viewBox="0 0 24 16" aria-hidden shapeRendering="crispEdges">
+    <rect x="2" y="2" width="1.5" height="13" fill="#9aa0a8" />
+    <rect x="20.5" y="2" width="1.5" height="13" fill="#9aa0a8" />
+    <rect x="1" y="3" width="22" height="3" fill="#f6c21c" />
+    <path d="M3 3h2v3H3zM8 3h2v3H8zM13 3h2v3h-2zM18 3h2v3h-2z" fill="#14171a" />
+    <rect x="0" y="15" width="5" height="1" fill="#0f1114" />
+    <rect x="19" y="15" width="5" height="1" fill="#0f1114" />
   </svg>
 );
 
@@ -231,6 +241,12 @@ export function Walk() {
     let run = 0;
     let jumpAt = -1e9;
     let rollAt = -1e9;
+    // Running into the edge of the street sets him staggering, one way or the other (1 is to his right); on the run,
+    // a second time before he is steady knocks him over
+    let staggerAt = -1e9;
+    let staggerDir = 0;
+    let floorAt = Infinity;
+    let crossable = false; // whether there is a path beside his to step onto, on the walk
     // Asking to keep walking at the pad gets a word from him and then the run. `push` is how long the asking has gone on
     let push = 0;
     let lastAsk = -1e9;
@@ -380,7 +396,7 @@ export function Walk() {
       if (game === "run") {
         const ht = (now - hopAt) / (hopFor * 1000);
         sideAt = ht >= 1 ? side : sideFrom + (side - sideFrom) * smooth(0, 1, ht);
-        const into = hit(track.rows, was - end, x - end, sideAt, (now - jumpAt) / 1000);
+        const into = hit(track.rows, was - end, x - end, sideAt, (now - jumpAt) / 1000, rollAt > jumpAt ? (now - rollAt) / 1000 : -1);
         if (into) endRun(into);
       }
       if (game === "over" && plateDue && now >= plateDue) showOver();
@@ -390,6 +406,7 @@ export function Walk() {
       // and until the two paths come together again before the pad
       const joined = merged(x, end);
       const canCross = x > FORK.from - 0.5 && joined < 0.35;
+      crossable = canCross;
       if (x <= FORK.from - 0.5) lane = 0;
       // Stepping across to the other path is a hop, timed so he is in the air for the whole of it
       if (lane !== laneWas) {
@@ -424,6 +441,9 @@ export function Walk() {
         walk,
         jumpAt,
         rollAt,
+        staggerAt,
+        staggerDir,
+        floorAt,
         lane: laneAt,
         run,
         pace: reducedMotion ? 0 : speed,
@@ -519,6 +539,21 @@ export function Walk() {
       if (game !== "run" || ready || now - jumpAt < RUN.jump * 1000 || now - rollAt < RUN.roll * 1000) return;
       rollAt = now;
     };
+    /**
+     * He runs into the edge of the street: there is no path or lane that way to step onto. He staggers and gets his
+     * balance back. On the run, doing it again before he has it knocks him over, and that is the end of the run.
+     */
+    const stagger = (dir: 1 | -1) => {
+      const now = performance.now();
+      if (game === "run" && now - staggerAt < RUN.stagger * 1000) {
+        staggerDir = dir;
+        endRun("edge");
+        return;
+      }
+      staggerAt = now;
+      staggerDir = dir;
+      sound.current?.click();
+    };
     /** How far he has run, counted from the line he starts on. */
     const ran = () => Math.max(0, Math.floor(x - end - RUN.start));
     const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest("a, button");
@@ -543,7 +578,8 @@ export function Walk() {
       fell = 0;
       plateDue = 0;
       lane = laneWas = 0;
-      laneHopAt = hopAt = rollAt = -1e9;
+      laneHopAt = hopAt = rollAt = staggerAt = -1e9;
+      floorAt = Infinity;
       track = course(Math.floor(now * 1000) || 1, !taught);
       track.extend(160);
       scene.setCourse(track.rows);
@@ -584,15 +620,16 @@ export function Walk() {
       // The keys now belong to the plate: Space or Enter runs again, Tab goes through its buttons
       over.focus({ preventScroll: true });
     };
-    const endRun = (why: Hit | "stop") => {
+    const endRun = (why: Hit | "stop" | "edge") => {
       if (game !== "run") return;
       // Stopped before the word to go, there was no run: he goes back to his pad
       if (ready) return leaveRun();
       game = "over";
       const now = performance.now();
       const dist = ran();
-      const kind = why === "stop" ? null : why.kind;
-      fell = !kind ? 0 : LOW[kind] ? 1 : -1;
+      const kind = typeof why === "object" ? why.kind : null;
+      fell = !kind ? 0 : PAST[kind] === "jump" ? 1 : -1;
+      if (why === "edge") floorAt = now;
       // Off a barrier he is knocked back a step; over cones he goes down just past them; stopped, he stays where he is
       bonus = Math.max(0, x - end + (fell > 0 ? 0.5 : fell < 0 ? -1.1 : 0));
       const record = dist > best;
@@ -600,10 +637,8 @@ export function Walk() {
         best = dist;
         saveBest(dist);
       }
-      if (why !== "stop") {
-        scene?.knock(why.d, why.lane, LOW[why.kind], now);
-        sound.current?.click();
-      }
+      if (typeof why === "object") scene?.knock(why.d, why.lane, PAST[why.kind] === "jump", now);
+      if (why !== "stop") sound.current?.click();
       text(overTitle, `You ran ${num.format(dist)}\u00a0m.`);
       // What he hit, and what to do about it next time
       const lesson =
@@ -611,11 +646,15 @@ export function Walk() {
           ? "You tripped on the cones. They are low, so you can jump them. "
           : kind === "barrier"
             ? "You ran into a barrier. It is too tall to jump, so you have to go round it. "
-            : "";
+            : kind === "bar"
+              ? "You ran into a bar. It is too high to jump and too low to run under, so you have to roll under it. "
+              : why === "edge"
+                ? "You ran into the edge of the street twice in a row, and the second time knocked you over. After a bump, give yourself a moment before you try that way again. "
+                : "";
       text(overBody, `${lesson}${record ? "That is your best run so far." : best ? `Your best run is ${num.format(best)}\u00a0m.` : ""}`);
       runBox.hidden = true;
       // The plate waits a moment after a knock, so the fall is seen first
-      plateDue = now + (fell ? 520 : 1);
+      plateDue = now + (why === "edge" ? 1000 : fell ? 520 : 1);
     };
     const leaveRun = (toStart = false) => {
       game = "off";
@@ -624,6 +663,8 @@ export function Walk() {
       push = 0;
       side = sideAt = sideFrom = 0;
       fell = 0;
+      floorAt = Infinity;
+      staggerAt = -1e9;
       plateDue = 0;
       snap = true;
       scene?.setCourse(null);
@@ -640,7 +681,7 @@ export function Walk() {
     const move = (dir: 1 | -1) => {
       if (game !== "run" || ready) return;
       const to = Math.max(-1, Math.min(1, side + dir));
-      if (to === side) return;
+      if (to === side) return stagger(dir);
       sideFrom = sideAt;
       side = to;
       hopAt = performance.now();
@@ -724,7 +765,10 @@ export function Walk() {
         hold = -1;
         e.preventDefault();
       } else if (ACROSS.includes(e.code) || HOME.includes(e.code)) {
-        lane = ACROSS.includes(e.code) ? 1 : 0;
+        const dir = ACROSS.includes(e.code) ? 1 : -1;
+        // With no path that way to step onto, he runs into the edge instead
+        if (crossable && lane !== (dir > 0 ? 1 : 0)) lane = dir > 0 ? 1 : 0;
+        else if (!e.repeat) stagger(dir);
         e.preventDefault();
       } else if (e.code === "Space" && !isControl(e.target)) {
         jump();
@@ -994,7 +1038,7 @@ export function Walk() {
           </button>
         </div>
 
-        {/* The two rules of the run, shown beside him while he waits on the line */}
+        {/* The rules of the run, shown beside him while he waits on the line */}
         <div className="wk-rules" aria-live="polite" hidden>
           <p>
             <ConeIcon />
@@ -1014,6 +1058,16 @@ export function Walk() {
                 Press <kbd>←</kbd> or <kbd>→</kbd> to go round them.
               </span>
               <span className="wk-narrow">Swipe left or right to go round them.</span>
+            </span>
+          </p>
+          <p>
+            <BarIcon />
+            <span>
+              Bars hang low.{" "}
+              <span className="wk-wide">
+                Press <kbd>↓</kbd> to roll under them.
+              </span>
+              <span className="wk-narrow">Swipe down to roll under them.</span>
             </span>
           </p>
           <p className="wk-rules-go">

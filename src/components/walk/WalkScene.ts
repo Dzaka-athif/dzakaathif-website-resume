@@ -8,7 +8,7 @@ import { Figure } from "./Figure";
 import { loadMotion } from "./motion";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
-import { KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rushAt, type Kind, type Row } from "./run";
+import { BAR, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rollClip, rushAt, type Kind, type Row } from "./run";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -113,6 +113,11 @@ export type Frame = {
   jumpAt: number;
   /** When he last went into a roll, on the run. */
   rollAt: number;
+  /** When he last ran into the edge of the road and was set staggering, and which way it was (1 is his right). */
+  staggerAt: number;
+  staggerDir: number;
+  /** When running into the edge a second time knocked him off his feet, on the run: Infinity while he is up. */
+  floorAt: number;
   lane: number;
   run: number;
   pace: number;
@@ -355,7 +360,7 @@ export class WalkScene {
   /** The run past the pad: its two outer lanes, how far out they have come, and what stands on the lanes. */
   private sideLanes = new THREE.Group();
   private lanesOut = 0;
-  private props: Record<Kind, THREE.Group[]> = { cones: [], barrier: [] };
+  private props: Record<Kind, THREE.Group[]> = { cones: [], barrier: [], bar: [] };
   private course: Row[] | null = null;
   private rowLo = 0;
   /** The one he ran into: which row and lane, when, and whether it was low enough to go over. */
@@ -1238,9 +1243,10 @@ export class WalkScene {
   }
 
   /**
-   * What stands on the lanes of the run. There are two things and they are opposites to look at: a row of orange
-   * cones, low and bright, which he jumps; and a road-closed barrier, a dark slab taller than he can jump with a
-   * red and white board across it, which he goes round.
+   * What stands on the lanes of the run. There are three things and they look nothing alike: a row of orange
+   * cones, low and bright, which he jumps; a road-closed barrier, a dark slab taller than he can jump with a
+   * red and white board across it, which he goes round; and a height bar, yellow and black on two thin posts with
+   * nothing under it, hung too high to jump and too low to run under, which he rolls under.
    */
   private buildRunProps() {
     const orange = lambert(0xff6a13);
@@ -1262,6 +1268,15 @@ export class WalkScene {
         }
       }),
     });
+    const hazard = lambert(0xffffff, {
+      map: this.canvasTexture(32, (c) => {
+        c.fillStyle = "#f6c21c";
+        c.fillRect(0, 0, 32, 32);
+        c.fillStyle = "#14171a";
+        for (let i = 0; i < 32; i += 8) c.fillRect(i, 0, 4, 32);
+      }),
+    });
+    const post = lambert(0x9aa0a8);
     const make: Record<Kind, (g: THREE.Group) => void> = {
       cones: (g) => {
         for (const dz of [-0.5, 0, 0.5]) {
@@ -1277,6 +1292,13 @@ export class WalkScene {
         // The board faces the way he comes from
         this.box(0.05, 0.62, 1.36, board, -0.12, 1.22, 0, g);
         this.box(0.24, 0.07, 1.56, foot, 0, 1.7, 0, g);
+      },
+      bar: (g) => {
+        for (const dz of [-0.84, 0.84]) {
+          this.box(0.09, BAR + 0.3, 0.09, post, 0, (BAR + 0.3) / 2, dz, g);
+          this.box(0.5, 0.06, 0.2, foot, 0, 0.03, dz, g);
+        }
+        this.box(0.12, 0.2, 1.78, hazard, 0, BAR + 0.1, 0, g);
       },
     };
     for (const kind of KINDS) {
@@ -1307,10 +1329,16 @@ export class WalkScene {
   private moves(fig: Figure, f: Frame, now: number, delay = 0, hops = false) {
     const jt = (now - f.jumpAt) / 1000 - delay;
     const rt = (now - f.rollAt) / 1000 - delay;
+    const kt = (now - f.floorAt) / 1000 - delay;
+    if (kt >= 0) {
+      // Knocked off his feet: thrown back from the edge and down flat, and there he stays
+      fig.act("knockdown", Math.min(1, kt / 0.83), smooth(0, 0.06, kt));
+      return;
+    }
     if (f.rollAt > f.jumpAt && rt >= 0 && rt < RUN.roll) {
       // Down onto his hands, over his shoulder and up again, eased in and out of his stride
-      const u = rt / RUN.roll;
-      fig.act("roll", u, smooth(0, 0.06, u) * (1 - smooth(0.8, 1, u)));
+      const p = rt / RUN.roll;
+      fig.act("roll", rollClip(p), smooth(0, 0.05, p) * (1 - smooth(0.82, 1, p)));
     } else if (jt >= 0 && jt < RUN.jump) {
       // Off the ground he tucks his knees up, then reaches down for the landing
       const a = jt / RUN.jump;
@@ -1326,6 +1354,27 @@ export class WalkScene {
       const ht = (now - f.hopAt) / (f.hopFor * 1000);
       if (ht > 0 && ht < 1) fig.act("jumpStart", 0.2, 0.55 * Math.sin(Math.PI * ht));
     }
+    const st = (now - f.staggerAt) / 1000 - delay;
+    if (st >= 0 && st < RUN.stagger) {
+      // Into the edge: his head and chest snap back, and his arms go out to catch his balance until he has it again
+      fig.act("flinch", Math.min(1, st / 0.4), 1 - smooth(0.3, 0.55, st));
+      fig.act("jumpStart", 0.3, 0.9 * smooth(0.02, 0.1, st) * (1 - smooth(0.45, RUN.stagger, st)), true);
+    }
+  }
+
+  /**
+   * How he is thrown about by running into the edge, t seconds after: a step sideways into it and back off it,
+   * and a wobble from side to side that dies away. Each is 0 when he is steady.
+   */
+  private stagger(f: Frame, now: number) {
+    const t = (now - f.staggerAt) / 1000;
+    if (this.opts.reducedMotion || t < 0 || t >= RUN.stagger || now >= f.floorAt) return { side: 0, lean: 0, twist: 0 };
+    const d = f.staggerDir;
+    return {
+      side: d * 0.22 * (t < 0.07 ? smooth(0, 0.07, t) : 1 - smooth(0.07, 0.4, t)),
+      lean: d * 0.36 * Math.exp(-3.4 * t) * Math.cos(10.5 * t) * smooth(0, 0.04, t),
+      twist: -d * 0.3 * Math.exp(-5 * t) * Math.sin(9 * t),
+    };
   }
 
   /** He ran into the thing in this row and lane: cones go over, a barrier rocks and stays up. */
@@ -1801,7 +1850,7 @@ export class WalkScene {
     this.sideLanes.visible = this.lanesOut > 0.01;
     this.sideLanes.scale.z = Math.max(0.001, this.lanesOut * this.lanesOut * (3 - 2 * this.lanesOut));
     this.gameOn = this.lanesOut;
-    const used: Record<Kind, number> = { cones: 0, barrier: 0 };
+    const used: Record<Kind, number> = { cones: 0, barrier: 0, bar: 0 };
     if (this.course) {
       const rows = this.course;
       const d = x - this.end;
@@ -1951,8 +2000,9 @@ export class WalkScene {
     const arc = ht > 0 && ht < 1 ? Math.sin(Math.PI * ht) : 0;
     const land = ht >= 1 && ht < 1.7 ? Math.sin((Math.PI * (ht - 1)) / 0.7) : 0;
     const up = hop(0) + 0.24 * arc;
-    this.me.root.position.set(x, ground + up, z);
-    this.me.root.rotation.x = f.hopDir * 0.34 * arc;
+    const reel = this.stagger(f, now);
+    this.me.root.position.set(x, ground + up, z + reel.side);
+    this.me.root.rotation.x = f.hopDir * 0.34 * arc + reel.lean;
     // Down: forward over something low, back off something tall
     this.me.root.rotation.z = -1.4 * f.down;
     this.me.root.scale.set(1 + 0.05 * land, 1 - 0.09 * land, 1 + 0.05 * land);
@@ -1975,7 +2025,9 @@ export class WalkScene {
     this.air = up > 0;
     this.settleDust(now);
     const about = this.back * this.back * (3 - 2 * this.back);
-    this.me.root.rotation.y = this.turn * (1 - 2 * about) + Math.PI * about;
+    // Knocked down off the edge, he is turned to face it, so that it throws him away from it
+    const floored = now >= f.floorAt ? -f.staggerDir * 1.1 * smooth(0, 0.25, (now - f.floorAt) / 1000) : 0;
+    this.me.root.rotation.y = this.turn * (1 - 2 * about) + Math.PI * about + reel.twist + floored;
 
     // The team waits for him at the sign where he took them on, walks with him, and stops at the crossing.
     const withMe = x > CREW.from && x < CREW.to;

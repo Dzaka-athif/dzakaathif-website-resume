@@ -1,3 +1,6 @@
+Universal Animation Library (Standard) and Universal Animation Library 2 (Standard), by Quaternius.
+Both are released under the same licence:
+
 -------------------------------------------------------
 License:
 CC0 1.0 Universal (CC0 1.0) 
