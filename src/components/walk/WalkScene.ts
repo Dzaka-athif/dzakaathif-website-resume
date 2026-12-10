@@ -7,6 +7,7 @@ import { DitherShader } from "../pixelDither";
 import { Figure } from "./Figure";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
+import { KINDS, LAP, LAP_AFTER, MARK, RUN, type Kind, type Row } from "./run";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -40,9 +41,6 @@ function rng(seed: number) {
 }
 
 /** Where a sign's board stands. On the left it keeps clear of the career path. */
-/** Past the end the street repeats in stretches this long, each with a gap in the buildings for a landmark. */
-const LAP = 216;
-const MARK = { from: 88, to: 148 };
 const CLOUD_SPAN = 260;
 
 const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
@@ -115,6 +113,14 @@ export type Frame = {
   /** How far into reading a billboard he is, and which sign. */
   read: number;
   readAt: number;
+  /** The run past the pad: 1 while it is on. side: how far he is from the middle lane, in metres. down: 1 once he has tripped forward over something, -1 once he has gone back off it. */
+  game: number;
+  side: number;
+  down: number;
+  /** His last hop from one lane or path to the next: when, which way (1 is to the right) and how many seconds it takes. */
+  hopAt: number;
+  hopDir: number;
+  hopFor: number;
 };
 
 export class WalkScene {
@@ -214,7 +220,7 @@ export class WalkScene {
     private opts: WalkSceneOptions,
   ) {
     this.end = dayX(opts.today);
-    this.lapFrom = this.end + 130;
+    this.lapFrom = this.end + LAP_AFTER;
 
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     renderer.setPixelRatio(1);
@@ -271,6 +277,7 @@ export class WalkScene {
     this.buildCoffee();
     this.buildDogWalker();
     this.buildLap();
+    this.buildRunProps();
 
     // People
     this.me = new Figure(ME, this.voxMat);
@@ -334,6 +341,15 @@ export class WalkScene {
   private tailClouds: { g: THREE.Group; x: number }[] = [];
   /** How far the camera has turned to take in a landmark, 0 to 1. */
   private see = 0;
+  /** The run past the pad: its two outer lanes, how far out they have come, and what stands on the lanes. */
+  private sideLanes = new THREE.Group();
+  private lanesOut = 0;
+  private props: Record<Kind, THREE.Group[]> = { cones: [], barrier: [] };
+  private course: Row[] | null = null;
+  private rowLo = 0;
+  /** The one he ran into: which row and lane, when, and whether it was low enough to go over. */
+  private knocked: { d: number; lane: number; at: number; low: boolean } | null = null;
+  private gameOn = 0;
 
   private add<T extends THREE.Object3D>(o: T) {
     (this.lap ?? this.scene).add(o);
@@ -552,11 +568,27 @@ export class WalkScene {
     this.slab(m1, to, mid, mid + PATH_W, 0.012, yellow);
     this.slab(m1, to, mid - PATH_W - E, mid - PATH_W, 0.014, edge);
     this.slab(m1, to, mid + PATH_W, mid + PATH_W + E, 0.014, edge);
+    // The run past the pad has three lanes. They are one plain strip of road laid over the path, with a painted line
+    // between each lane and the next, so that what stands on a lane is the brightest thing on it
+    const strip = lambert(0x4a4e58);
+    const half = RUN.lane * 1.5;
+    // It lies just over the bars of the days to come, which wait under it until the run is over
+    const outer = (a: number, b: number, at: number) => {
+      this.slab(a, b, at - half, at + half, 0.046, strip);
+      for (const dz of [-RUN.lane / 2, RUN.lane / 2]) this.slab(a, b, at + dz - 0.045, at + dz + 0.045, 0.049, yellow);
+    };
+    this.lap = this.sideLanes;
+    outer(this.end + RUN.from, to, 0);
+    this.lap = null;
+    this.sideLanes.position.z = mid;
+    this.sideLanes.visible = false;
+    this.scene.add(this.sideLanes);
     this.lapPath = (a, b) => {
       this.slab(a, b, mid - PATH_W, mid, 0.012, white);
       this.slab(a, b, mid, mid + PATH_W, 0.012, yellow);
       this.slab(a, b, mid - PATH_W - E, mid - PATH_W, 0.014, edge);
       this.slab(a, b, mid + PATH_W, mid + PATH_W + E, 0.014, edge);
+      outer(a, b, mid);
     };
 
     // Two fine lines along the path mark 15,000: a bar that reaches past them is a day over the goal
@@ -1194,6 +1226,79 @@ export class WalkScene {
     }
   }
 
+  /**
+   * What stands on the lanes of the run. There are two things and they are opposites to look at: a row of orange
+   * cones, low and bright, which he jumps; and a road-closed barrier, a dark slab taller than he can jump with a
+   * red and white board across it, which he goes round.
+   */
+  private buildRunProps() {
+    const orange = lambert(0xff6a13);
+    const band = lambert(0xfbfcfc);
+    const dark = lambert(0x1b1e23);
+    const foot = lambert(0x0f1114);
+    const board = lambert(0xffffff, {
+      map: this.canvasTexture(32, (c) => {
+        c.fillStyle = "#fbfcfc";
+        c.fillRect(0, 0, 32, 32);
+        c.fillStyle = "#d8232a";
+        for (let i = -32; i < 64; i += 16) {
+          c.beginPath();
+          c.moveTo(i, 32);
+          c.lineTo(i + 8, 32);
+          c.lineTo(i + 40, 0);
+          c.lineTo(i + 32, 0);
+          c.fill();
+        }
+      }),
+    });
+    const make: Record<Kind, (g: THREE.Group) => void> = {
+      cones: (g) => {
+        for (const dz of [-0.5, 0, 0.5]) {
+          this.box(0.36, 0.06, 0.36, orange, 0, 0.03, dz, g);
+          this.box(0.24, 0.2, 0.24, orange, 0, 0.16, dz, g);
+          this.box(0.17, 0.12, 0.17, band, 0, 0.32, dz, g);
+          this.box(0.11, 0.14, 0.11, orange, 0, 0.45, dz, g);
+        }
+      },
+      barrier: (g) => {
+        this.box(0.2, 1.62, 1.52, dark, 0, 0.87, 0, g);
+        for (const dz of [-0.62, 0.62]) this.box(0.72, 0.08, 0.22, foot, 0, 0.04, dz, g);
+        // The board faces the way he comes from
+        this.box(0.05, 0.62, 1.36, board, -0.12, 1.22, 0, g);
+        this.box(0.24, 0.07, 1.56, foot, 0, 1.7, 0, g);
+      },
+    };
+    for (const kind of KINDS) {
+      for (let i = 0; i < 16; i++) {
+        const g = new THREE.Group();
+        make[kind](g);
+        g.traverse((o) => {
+          o.castShadow = true;
+        });
+        g.visible = false;
+        this.scene.add(g);
+        this.props[kind].push(g);
+      }
+    }
+  }
+
+  /** The rows of things on the lanes of the run, or none when it is not on. The list is added to as he goes. */
+  setCourse(rows: Row[] | null) {
+    this.course = rows;
+    this.rowLo = 0;
+    this.knocked = null;
+  }
+
+  /** He ran into the thing in this row and lane: cones go over, a barrier rocks and stays up. */
+  knock(d: number, lane: number, low: boolean, now: number) {
+    this.knocked = { d, lane, at: now, low };
+  }
+
+  /** He has been put somewhere else in one go: nothing should read that as a stride, or as turning back. */
+  skip() {
+    this.phase = null;
+  }
+
   /** The landmark he is running past on the bonus run, if any. */
   markNear(x: number) {
     const i = this.marks.findIndex((m) => m.visible && Math.abs(m.position.x - x) < 48);
@@ -1307,7 +1412,8 @@ export class WalkScene {
       const u = (s.p + this.windT * s.v) % 1;
       // Each one grows as it comes and is at full length as it goes by
       const len = s.len * g * Math.min(1, u * 2.5);
-      this.v.set(cam.x + lerp(17, -3, u), Math.max(0.2, cam.y + s.y), cam.z + s.z);
+      // On the run they keep to the footpath either side: nothing white crosses the lanes
+      this.v.set(cam.x + lerp(17, -3, u), Math.max(0.2, cam.y + s.y), cam.z + s.z + Math.sign(s.z) * 1.9 * this.gameOn);
       this.m4.compose(this.v, this.q.identity(), this.v2.set(Math.max(0.001, len), 0.015, 0.015));
       this.wind.setMatrixAt(i, this.m4);
     });
@@ -1631,7 +1737,7 @@ export class WalkScene {
     // He keeps to the career road unless asked across; the camera follows a moment behind, so you see him step over
     // Running on past the pad, he steps off it to the left and round the desk
     const round = smooth(this.end + 0.15, this.end + 1, x) * (1 - smooth(this.end + 2.4, this.end + 3.6, x));
-    const z = lerp(careerZ(x, this.end), yellowZ(x, this.end), f.lane) - 1.15 * round;
+    const z = lerp(careerZ(x, this.end), yellowZ(x, this.end), f.lane) - 1.15 * round + f.side;
 
     // Past the end the repeating stretch is laid under him, with the next landmark ahead
     const lapNo = Math.max(0, Math.floor((x - 30 - this.lapFrom) / LAP));
@@ -1647,13 +1753,48 @@ export class WalkScene {
     if (!this.opts.reducedMotion) {
       for (const m of this.marks) {
         const d = m.position.x - x;
-        if (m.visible) see = Math.max(see, smooth(85, 40, d) * (1 - smooth(-6, -30, d)));
+        if (m.visible) see = Math.max(see, smooth(52, 30, d) * (1 - smooth(-2, -14, d)));
       }
     }
     this.see += (see - this.see) * Math.min(1, f.dt * 2.2);
+    // On the run the two outer lanes slide out from under the path, and what is on the lanes is set out ahead
+    this.lanesOut += (f.game - this.lanesOut) * Math.min(1, f.dt * 5);
+    this.sideLanes.visible = this.lanesOut > 0.01;
+    this.sideLanes.scale.z = Math.max(0.001, this.lanesOut * this.lanesOut * (3 - 2 * this.lanesOut));
+    this.gameOn = this.lanesOut;
+    const used: Record<Kind, number> = { cones: 0, barrier: 0 };
+    if (this.course) {
+      const rows = this.course;
+      const d = x - this.end;
+      const hitAt = this.knocked;
+      while (this.rowLo < rows.length && rows[this.rowLo].d < d - 14) this.rowLo++;
+      for (let i = this.rowLo; i < rows.length && rows[i].d < d + RUN.ahead; i++) {
+        // Each one comes up out of the road as it comes into view, so the far end of the lanes is never a crowd
+        const up = smooth(RUN.ahead, RUN.ahead - 9, rows[i].d - d);
+        for (let lane = 0; lane < 3; lane++) {
+          const kind = rows[i].kinds[lane];
+          const g = kind ? this.props[kind][used[kind]] : null;
+          if (!kind || !g) continue;
+          used[kind]++;
+          g.visible = true;
+          g.position.set(this.end + rows[i].d, 0, LANE / 2 + (lane - 1) * RUN.lane);
+          g.scale.set(1, Math.max(0.001, up), 1);
+          let tip = 0;
+          if (hitAt && hitAt.d === rows[i].d && hitAt.lane === lane) {
+            const t = (now - hitAt.at) / 1000;
+            // Cones go over the way he was going; a barrier takes the knock, rocks and settles
+            tip = hitAt.low ? -1.5 * smooth(0, 0.22, t) : -0.2 * Math.exp(-t * 5) * Math.cos(t * 16) * smooth(0, 0.05, t);
+          }
+          g.rotation.z = tip;
+        }
+      }
+    }
+    for (const kind of KINDS) for (let i = used[kind]; i < this.props[kind].length; i++) this.props[kind][i].visible = false;
     for (const c of this.tailClouds) c.g.position.x = c.x + Math.max(0, Math.ceil((x - 60 - c.x) / CLOUD_SPAN)) * CLOUD_SPAN;
     const first = this.phase === null;
-    this.camZ = first ? z : this.camZ + (z - this.camZ) * (1 - Math.exp(-f.dt * 7));
+    // On the run it stays over the middle lane, so all three are in view whichever he is on
+    const camTo = z - 0.85 * f.side;
+    this.camZ = first ? camTo : this.camZ + (camTo - this.camZ) * (1 - Math.exp(-f.dt * 7));
     const camZ = this.camZ;
     const side = first || f.dt <= 0 ? 0 : (z - this.z) / f.dt;
     this.turn += (clamp(-side * 0.3, -0.7, 0.7) - this.turn) * Math.min(1, f.dt * 12);
@@ -1677,7 +1818,7 @@ export class WalkScene {
     // For a landmark the camera swings round behind him to look across at it. A wide screen also puts him off
     // to one side; a narrow one has no room for that, so there it swings further and he stays in the middle
     const wide = clamp((this.halfView - 0.3) / 0.25, 0, 1);
-    const swing = this.see * lerp(0.7, 0.32, wide);
+    const swing = this.see * lerp(0.62, 0.3, wide);
     const pan = this.see * wide;
     camera.position.set(
       x - rig.back * Math.cos(swing) - lag + 3.2 * open,
@@ -1743,7 +1884,7 @@ export class WalkScene {
     const phi = this.phase + this.endPhase;
     const hop = (delay: number) => {
       const t = (now - f.jumpAt) / 1000 - delay;
-      return t > 0 && t < 0.5 ? Math.sin((Math.PI * t) / 0.5) * 0.42 : 0;
+      return t > 0 && t < RUN.jump ? Math.sin((Math.PI * t) / RUN.jump) * 0.42 * (1 + 0.6 * f.game) : 0;
     };
     const dip = smooth(CROSSING.from - 0.1, CROSSING.from + 0.25, x) * (1 - smooth(CROSSING.to - 0.25, CROSSING.to + 0.1, x));
     const ground = ROAD_Y * dip + PAD_H * smooth(this.end - 0.75, this.end - 0.55, x) * (1 - smooth(this.end + 0.2, this.end + 0.7, x));
@@ -1756,8 +1897,16 @@ export class WalkScene {
     this.gaze += ((clamp(across, -1.1, 1.1) * f.read - 0.75 * this.see) * (1 - this.back) - this.gaze) * turnBy;
     this.gazeUp += ((board && this.overhead ? 0.32 : 0) * f.read - this.gazeUp) * turnBy;
     this.me.look(this.gaze, this.gazeUp);
-    const up = hop(0);
+    // Changing lane or path is a hop across: off the ground, leaning into it, and a little give in the knees on landing
+    const ht = this.opts.reducedMotion ? 2 : (now - f.hopAt) / (f.hopFor * 1000);
+    const arc = ht > 0 && ht < 1 ? Math.sin(Math.PI * ht) : 0;
+    const land = ht >= 1 && ht < 1.7 ? Math.sin((Math.PI * (ht - 1)) / 0.7) : 0;
+    const up = hop(0) + 0.24 * arc;
     this.me.root.position.set(x, ground + up, z);
+    this.me.root.rotation.x = f.hopDir * 0.34 * arc;
+    // Down: forward over something low, back off something tall
+    this.me.root.rotation.z = -1.4 * f.down;
+    this.me.root.scale.set(1 + 0.05 * land, 1 - 0.09 * land, 1 + 0.05 * land);
     // Each footfall kicks up a little dust behind him, and so does landing from a jump
     const foot = Math.floor(phi / Math.PI);
     const r = this.dustRnd;
@@ -1811,7 +1960,7 @@ export class WalkScene {
         const v = walking ? clamp(f.pace + 2.5 * (PACE_AT - c.rel), WALK_SPEED - 10, WALK_SPEED + 14) : WALK_SPEED;
         if (!this.opts.reducedMotion) c.rel = wrap(c.rel + (v - this.vel) * f.dt);
         rel = this.convoy = c.rel;
-        this.bang.visible = walking && Math.abs(c.rel - PACE_AT) < 3 && x > NIGHT.traffic;
+        this.bang.visible = walking && !f.game && Math.abs(c.rel - PACE_AT) < 3 && x > NIGHT.traffic;
         this.bang.position.y = 2.7 + 0.09 * Math.sin(now * 0.012);
       } else if (c.along) rel = this.convoy + c.rel;
       else if (!this.opts.reducedMotion) rel = c.rel = wrap(c.rel - (WALK_SPEED * 0.8 + this.vel) * f.dt);

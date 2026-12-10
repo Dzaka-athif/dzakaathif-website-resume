@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { profile } from "@/content";
-import { DaysLeft, WalkStreak, daysInclusive } from "@/components/WalkStreak";
-import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, syncedTotal, type Sign } from "@/walk/data";
+import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
+import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
+import { LOW, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
 import { WalkSound } from "./sound";
 
 /** Metres walked per pixel scrolled. */
@@ -131,6 +132,28 @@ const WalkerIcon = () => (
   </svg>
 );
 
+/* The two things on the lanes of the run, drawn the way they stand in the street */
+const ConeIcon = () => (
+  <svg className="wk-rules-pic" viewBox="0 0 24 16" aria-hidden shapeRendering="crispEdges">
+    {[1, 9, 17].map((x) => (
+      <g key={x} transform={`translate(${x} 0)`}>
+        <rect x="0" y="13" width="6" height="2" fill="#ff6a13" />
+        <rect x="1" y="9" width="4" height="4" fill="#ff6a13" />
+        <rect x="1.5" y="6" width="3" height="3" fill="#fbfcfc" stroke="#14171a" strokeWidth="0.4" />
+        <rect x="2" y="3" width="2" height="3" fill="#ff6a13" />
+      </g>
+    ))}
+  </svg>
+);
+const BarrierIcon = () => (
+  <svg className="wk-rules-pic" viewBox="0 0 24 16" aria-hidden shapeRendering="crispEdges">
+    <rect x="4" y="0" width="16" height="15" fill="#1b1e23" />
+    <rect x="5.5" y="2" width="13" height="6" fill="#fbfcfc" />
+    <path d="M5.5 8l3-6h3l-3 6zM11.5 8l3-6h3l-3 6z" fill="#d8232a" />
+    <rect x="2" y="15" width="20" height="1" fill="#0f1114" />
+  </svg>
+);
+
 export function Walk() {
   const rootRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
@@ -173,6 +196,18 @@ export function Walk() {
       if (sayEl.textContent !== words) sayEl.textContent = words;
       if (sayEl.hidden === !!words) sayEl.hidden = !words;
     };
+    const runBox = $(".wk-run");
+    const runM = $(".wk-run-m");
+    const rules = $(".wk-rules");
+    const stopBtn = $<HTMLButtonElement>(".wk-run-stop");
+    const over = $(".wk-over");
+    const overTitle = $(".wk-over-title");
+    const overBody = $(".wk-over-body");
+    const againBtn = $<HTMLButtonElement>(".wk-over-again");
+    const padBtn = $<HTMLButtonElement>(".wk-over-pad");
+    const startBtn = $<HTMLButtonElement>(".wk-over-start");
+    const playBtn = $<HTMLButtonElement>(".wk-playbtn");
+    over.inert = true;
     const plates = Array.from(root.querySelectorAll<HTMLElement>("[data-sign]"));
 
     const today = Math.max(1, daysInclusive(WALK_START));
@@ -193,17 +228,40 @@ export function Walk() {
     let speed = 0;
     let run = 0;
     let jumpAt = -1e9;
-    // Past the pad: the bonus run. `push` is how long the visitor has kept asking for more at the end
-    let bonus = 0;
-    let bonusOn = false;
+    // Asking to keep walking at the pad gets a word from him and then the run. `push` is how long the asking has gone on
     let push = 0;
-    let armed = false;
-    let blocked = false;
+    let lastAsk = -1e9;
     let wasAtEnd = false;
     let atPad = false;
     let sayUntil = 0;
     let lastWheel = 0;
     let wheelArmed = false;
+    // The run past the pad: he runs on his own down three lanes, and the visitor steers him round what is on them
+    let game: "off" | "run" | "over" = "off";
+    let bonus = 0; // metres past the pad
+    let track = course(1);
+    let runAt = 0;
+    let overAt = 0;
+    let best = bestRun();
+    // Before a run he waits on the start of the lanes until asked to go. The first run of a visit shows the two
+    // rules there and opens with three rows that teach them; a run after that starts from the line straight away
+    let ready = false;
+    let taught = false;
+    let plateDue = 0; // when the plate that ends a run comes up: a moment after he hits something
+    let side = 0; // the lane he has been asked into: -1 left, 0 middle, 1 right
+    let sideAt = 0;
+    let sideFrom = 0;
+    let fell = 0; // how he went down: 1 forward over something low, -1 back off something tall
+    let down = 0;
+    let snap = false; // put him where he should be in one go, without walking there
+    let pending = false; // the run was asked for before the street had loaded
+    // His last hop across, for the scene: when, which way and how long
+    let hopAt = -1e9;
+    let hopDir = 0;
+    let hopFor = RUN.hop;
+    let laneWas: 0 | 1 = 0;
+    let laneFrom = 0;
+    let laneHopAt = -1e9;
     let lastStep = 0;
     let lastFlash = -1e9;
     let read = { w: 0, at: -1, pace: 1 };
@@ -250,85 +308,132 @@ export function Walk() {
 
       // Holding walks at a steady pace from a fractional position, so the stride stays smooth.
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      const atMax = window.scrollY >= max - 1;
-      if (hold && onHome.current) {
+      let atMax = window.scrollY >= max - 1;
+      if (game !== "off") {
+        // The run is counted on its own: past the pad there is no page left to scroll
+        hold = 0;
+        if (!atMax && max - window.scrollY < 240) {
+          // A phone's own bars coming and going can move the end of the page. Stay on it
+          window.scrollTo(0, max);
+          atMax = true;
+        }
+        pos = window.scrollY;
+        // Leaving the end of the page any other way ends the run
+        if (!atMax || !onHome.current) leaveRun();
+      }
+      if (game === "run") {
+        const build = 3 + ((now - runAt) / 1000) * 9;
+        // He comes off the pad and round the desk to the start of the lanes and waits there. Told to go, he builds
+        // up to the pace for how far he has come
+        if (ready) bonus = Math.min(RUN.start, bonus + Math.min(8, build) * dt);
+        else bonus += Math.min(paceAt(bonus), build) * dt;
+        track.extend(bonus + 150);
+        const waiting = ready && bonus >= RUN.start && now > sayUntil;
+        if (rules.hidden === waiting) rules.hidden = !waiting;
+      } else if (hold && onHome.current) {
         // Walking forward he slows to read each billboard on his path; running, he does not stop to read
         // With reduced motion there is no run and no change of pace: one gentle speed the whole way
         const slow = WALK_SPEED * read.pace;
         const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : hold > 0 ? WALK_SPEED + (slow - WALK_SPEED) * read.w : WALK_SPEED;
-        if (bonus > 0 || (bonusOn && hold > 0 && atMax)) {
-          // Past the pad there is no page left to scroll, so the bonus run is counted on its own
-          bonus = Math.max(0, bonus + hold * pace * dt);
-        } else {
-          pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
-          window.scrollTo(0, pos);
-        }
-      } else pos = window.scrollY;
-      // Scrolling back up the page ends the bonus run
-      if (!atMax) {
-        bonus = 0;
-        bonusOn = false;
-        push = 0;
-        armed = false;
-      }
+        pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
+        window.scrollTo(0, pos);
+      } else if (game === "off") pos = window.scrollY;
       if (pos !== lastPos) {
         lastMove = now;
         lastPos = pos;
       }
       // Ease towards the scroll position so a wheel notch reads as a few strides, not a jump.
       const target = Math.min(end, Math.max(0, pos * M_PER_PX)) + bonus;
-      const was = x;
-      x += (target - x) * (1 - Math.exp(-dt * 13));
+      const was = snap ? target : x;
+      if (snap) {
+        x = target;
+        snap = false;
+        scene.skip();
+      } else x += (target - x) * (1 - Math.exp(-dt * 13));
       if (Math.abs(target - x) < 0.0006) x = target;
-      const atEnd = x >= end - 0.02 && x <= end + 0.05 && bonus === 0;
+      const atEnd = x >= end - 0.02 && x <= end + 0.05 && game === "off";
       atPad = atEnd;
-      // Arriving ends the hold that brought him here. Asking again once he is on the pad, and keeping on asking,
-      // gets a word from him and then the bonus run
-      if (atEnd && !wasAtEnd) {
-        release();
-        blocked = true;
-        wheelArmed = false;
-      }
+      if (atEnd && !wasAtEnd) wheelArmed = false;
       wasAtEnd = atEnd;
-      if (atEnd && !bonusOn) {
-        if (!hold) armed = true;
-        if (armed && hold > 0) push += dt;
-        else if (now - lastWheel > 300) push = Math.max(0, push - dt * 0.8);
-        if (push > 2.2) {
-          bonusOn = true;
-          push = 0;
-          jumpAt = now;
-          sayUntil = now + 1900;
-          say("OK, let's run it back.");
-        } else if (push > 0.5) say("Yo, why keep running?");
+      // Still asking to walk once he is on the pad, whether the key was ever let go or not, gets a word from him,
+      // and keeping on asking gets the run
+      if (atEnd && !reducedMotion) {
+        if (hold > 0) {
+          push += dt;
+          lastAsk = now;
+        } else if (now - lastAsk > 1200) push = Math.max(0, push - dt * 1.5);
+        if (push > 2.2) startRun();
+        else if (push > 0.5) say("Yo, why keep running?");
         else if (now > sayUntil) say("");
-      } else if (now > sayUntil) say("");
+      } else {
+        if (game === "off") push = 0;
+        if (now > sayUntil) say("");
+      }
+
+      if (game === "run") {
+        const ht = (now - hopAt) / (hopFor * 1000);
+        sideAt = ht >= 1 ? side : sideFrom + (side - sideFrom) * smooth(0, 1, ht);
+        const into = hit(track.rows, was - end, x - end, sideAt, (now - jumpAt) / 1000);
+        if (into) endRun(into);
+      }
+      if (game === "over" && plateDue && now >= plateDue) showOver();
+      down += ((game === "over" ? fell : 0) - down) * Math.min(1, dt * 9);
 
       // The challenge path is only there to step onto once it has come out beside the road
       // and until the two paths come together again before the pad
       const joined = merged(x, end);
       const canCross = x > FORK.from - 0.5 && joined < 0.35;
       if (x <= FORK.from - 0.5) lane = 0;
-      laneAt += (lane - laneAt) * (1 - Math.exp(-dt * 9));
-      if (Math.abs(lane - laneAt) < 0.002) laneAt = lane;
+      // Stepping across to the other path is a hop, timed so he is in the air for the whole of it
+      if (lane !== laneWas) {
+        laneWas = lane;
+        laneFrom = laneAt;
+        laneHopAt = now;
+        if (canCross && game === "off") {
+          hopAt = now;
+          hopDir = lane ? 1 : -1;
+          hopFor = 0.34;
+        }
+      }
+      const lt = (now - laneHopAt) / 340;
+      laneAt = lt >= 1 ? lane : laneFrom + (lane - laneFrom) * smooth(0, 1, lt);
       const onYellow = laneAt > 0.5 || joined > 0.9;
       read = scene.reading(x, laneAt > 0.5);
 
       // He runs while Shift is held with a walk key, or when the page is scrolled fast for a while
       if (dt > 0) speed += (Math.abs(x - was) / dt - speed) * Math.min(1, dt * 3);
-      const fast = reducedMotion ? 0 : hold && shift ? 1 : smooth(WALK_SPEED + 5, RUN_SPEED - 8, speed);
+      const fast = reducedMotion ? 0 : (game === "run" && !ready) || (hold && shift) ? 1 : smooth(WALK_SPEED + 5, RUN_SPEED - 8, speed);
       run += (fast - run) * Math.min(1, dt * 8);
 
       // At the end both paths have brought him to his pad, and he keeps walking on it
-      const moving = atEnd || Math.abs(target - x) > 0.004 || (now - lastMove < 130 && x > 0 && !atEnd);
+      const moving =
+        (game === "run" && !(ready && bonus >= RUN.start)) || (game === "off" && (atEnd || Math.abs(target - x) > 0.004 || (now - lastMove < 130 && x > 0 && !atEnd)));
       walk += ((moving ? 1 : 0) - walk) * Math.min(1, dt * 10);
 
-      scene.update({ x, now, dt, walk, jumpAt, lane: laneAt, run, pace: reducedMotion ? 0 : speed, read: read.w, readAt: read.at });
+      scene.update({
+        x,
+        now,
+        dt,
+        walk,
+        jumpAt,
+        lane: laneAt,
+        run,
+        pace: reducedMotion ? 0 : speed,
+        read: read.w,
+        readAt: read.at,
+        game: game === "off" ? 0 : 1,
+        side: sideAt * RUN.lane,
+        down,
+        hopAt,
+        hopDir,
+        hopFor,
+      });
 
       // The headline is gone within the first few strides, and the first sign takes its place
       const introShow = Math.max(0, Math.min(1, 1 - (x - 0.5) / 1.3));
       intro.style.opacity = introShow.toFixed(3);
       intro.style.transform = `translate3d(0, ${((introShow - 1) * 18).toFixed(1)}px, 0)`;
+      intro.style.visibility = introShow < 0.02 ? "hidden" : "";
 
       if (laneBtn.hidden === canCross) laneBtn.hidden = !canCross;
       if (laneBtn.dataset.lane !== String(lane)) {
@@ -354,11 +459,11 @@ export function Walk() {
       let line = `${dateOf(today, narrow)} · Day ${today} of ${YEAR_DAYS}`;
       let mine = "";
       let mineDay = 0;
-      if (x > end + 0.6) {
-        // The bonus run: how far past today he has gone, or what he is running past
-        const past = x - end;
-        const far = past < 1000 ? `${Math.round(past)} m` : `${(past / 1000).toFixed(1)} km`;
-        line = `Bonus run · ${scene.markNear(x) ?? `${far} past today`}`;
+      if (game !== "off") {
+        // The run: the distance has a box of its own, so the bar only names what he is running past
+        const mark = scene.markNear(x);
+        line = mark ? `The run · ${mark}` : "The run";
+        if (game === "run") text(runM, `${num.format(ran())}\u00a0m`);
       } else if (onYellow && day >= 1) {
         // On the challenge path: the day he is standing on
         const d = Math.min(day, today);
@@ -394,15 +499,196 @@ export function Walk() {
     const jump = () => {
       if (performance.now() - jumpAt > 520) jumpAt = performance.now();
     };
+    /** How far he has run, counted from the line he starts on. */
+    const ran = () => Math.max(0, Math.floor(x - end - RUN.start));
     const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest("a, button");
+    // The run: starting it, steering it, ending it and leaving it
+    const startRun = (direct = false) => {
+      if (reducedMotion || !scene) return;
+      const now = performance.now();
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY < max - 1) {
+        window.scrollTo(0, max);
+        pos = max;
+      }
+      const again = game !== "off";
+      // Asked for at the pad he sets off from where he stands; from anywhere else he is put there first
+      if (direct || again) snap = true;
+      game = "run";
+      // A run after the first starts on the line and goes at once. The first waits there with the rules up
+      ready = !taught;
+      bonus = ready ? 0 : RUN.start;
+      push = 0;
+      side = sideAt = sideFrom = 0;
+      fell = 0;
+      plateDue = 0;
+      lane = laneWas = 0;
+      laneHopAt = hopAt = -1e9;
+      track = course(Math.floor(now * 1000) || 1, !taught);
+      track.extend(160);
+      scene.setCourse(track.rows);
+      runAt = now;
+      jumpAt = ready ? now : -1e9;
+      release();
+      root.classList.add("is-game");
+      finale.inert = true;
+      runBox.hidden = false;
+      rules.hidden = true;
+      text(runM, "0\u00a0m");
+      hideOver();
+      sayUntil = direct || again ? 0 : now + 1500;
+      say(direct || again ? "" : "OK, let's run it back.");
+    };
+    /** The word to go, from the line. */
+    const go = () => {
+      if (game !== "run" || !ready || bonus < RUN.start) return;
+      ready = false;
+      taught = true;
+      runAt = performance.now();
+      rules.hidden = true;
+    };
+    const hideOver = () => {
+      if (over.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      over.classList.remove("is-on");
+      over.inert = true;
+    };
+    const showOver = () => {
+      plateDue = 0;
+      overAt = performance.now();
+      over.inert = false;
+      over.classList.add("is-on");
+      // The keys now belong to the plate: Space or Enter runs again, Tab goes through its buttons
+      over.focus({ preventScroll: true });
+    };
+    const endRun = (why: Hit | "stop") => {
+      if (game !== "run") return;
+      // Stopped before the word to go, there was no run: he goes back to his pad
+      if (ready) return leaveRun();
+      game = "over";
+      const now = performance.now();
+      const dist = ran();
+      const kind = why === "stop" ? null : why.kind;
+      fell = !kind ? 0 : LOW[kind] ? 1 : -1;
+      // Off a barrier he is knocked back a step; over cones he goes down just past them; stopped, he stays where he is
+      bonus = Math.max(0, x - end + (fell > 0 ? 0.5 : fell < 0 ? -1.1 : 0));
+      const record = dist > best;
+      if (record) {
+        best = dist;
+        saveBest(dist);
+      }
+      if (why !== "stop") {
+        scene?.knock(why.d, why.lane, LOW[why.kind], now);
+        sound.current?.click();
+      }
+      text(overTitle, `You ran ${num.format(dist)}\u00a0m.`);
+      // What he hit, and what to do about it next time
+      const lesson =
+        kind === "cones"
+          ? "You tripped on the cones. They are low, so you can jump them. "
+          : kind === "barrier"
+            ? "You ran into a barrier. It is too tall to jump, so you have to go round it. "
+            : "";
+      text(overBody, `${lesson}${record ? "That is your best run so far." : best ? `Your best run is ${num.format(best)}\u00a0m.` : ""}`);
+      runBox.hidden = true;
+      // The plate waits a moment after a knock, so the fall is seen first
+      plateDue = now + (fell ? 520 : 1);
+    };
+    const leaveRun = (toStart = false) => {
+      game = "off";
+      ready = false;
+      bonus = 0;
+      push = 0;
+      side = sideAt = sideFrom = 0;
+      fell = 0;
+      plateDue = 0;
+      snap = true;
+      scene?.setCourse(null);
+      root.classList.remove("is-game");
+      finale.inert = false;
+      runBox.hidden = true;
+      rules.hidden = true;
+      hideOver();
+      if (toStart) {
+        window.scrollTo(0, 0);
+        pos = 0;
+      }
+    };
+    const move = (dir: 1 | -1) => {
+      if (game !== "run" || ready) return;
+      const to = Math.max(-1, Math.min(1, side + dir));
+      if (to === side) return;
+      sideFrom = sideAt;
+      side = to;
+      hopAt = performance.now();
+      hopDir = dir;
+      hopFor = RUN.hop;
+    };
+    const onPlay = () => {
+      if (scene) startRun(true);
+      else pending = true;
+    };
+    const onAgain = () => startRun();
+    const onStop = () => endRun("stop");
+    const onPad = () => leaveRun();
+    const onStart = () => leaveRun(true);
+    // On the run a swipe across the street changes lane and a tap jumps. A swipe up or down, which walked him a
+    // moment ago, does nothing here, and neither does a finger left resting on the glass
+    let swipe: { x: number; y: number; t: number; done: boolean } | null = null;
+    const onStageDown = (e: PointerEvent) => {
+      swipe = game === "run" && !isControl(e.target) ? { x: e.clientX, y: e.clientY, t: performance.now(), done: false } : null;
+    };
+    const onStageMove = (e: PointerEvent) => {
+      if (!swipe || swipe.done) return;
+      const dx = e.clientX - swipe.x;
+      const dy = e.clientY - swipe.y;
+      if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
+        swipe.done = true;
+        if (ready) go();
+        else move(dx > 0 ? 1 : -1);
+      } else if (Math.hypot(dx, dy) > 14) swipe.done = Math.abs(dy) > Math.abs(dx);
+    };
+    const onStageUp = () => {
+      if (swipe && !swipe.done && game === "run" && performance.now() - swipe.t < 400) {
+        if (ready) go();
+        else jump();
+      }
+      swipe = null;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!onHome.current || e.metaKey || e.ctrlKey || e.altKey) return;
       shift = e.shiftKey;
+      if (game !== "off") {
+        const press = e.code === "Space" || e.code === "Enter";
+        // A button with the focus keeps its own keys
+        if (e.code === "Tab" || (press && isControl(e.target))) return;
+        if (game === "run") {
+          const steer = HOME.includes(e.code) ? -1 : ACROSS.includes(e.code) ? 1 : 0;
+          const walkKey = FORWARD.includes(e.code);
+          if (e.code === "Escape") endRun("stop");
+          else if (!steer && !press && !walkKey && !BACK.includes(e.code)) return;
+          // Only a fresh press counts. The key that walked him here is often still down when the run begins, and a
+          // key held down repeats: neither is a new instruction
+          else if (!e.repeat) {
+            // On the line any of his keys is the word to go, the walk key included
+            if (ready) go();
+            // Running, he needs no walk key: left and right step across, Space jumps
+            else if (steer) move(steer);
+            else if (e.code === "Space") jump();
+          }
+        } else if (press) {
+          // Not straight away: Space was the jump key a moment ago
+          if (!e.repeat && !plateDue && performance.now() - overAt > 700) startRun();
+        } else if (![...FORWARD, ...BACK, ...ACROSS, ...HOME].includes(e.code)) return;
+        e.preventDefault();
+        return;
+      }
       if (FORWARD.includes(e.code)) {
         e.preventDefault();
-        // The key still held down from the walk up to the pad does not count as asking for more
-        if (e.repeat && blocked) return;
-        blocked = false;
+        // Each fresh press at the pad asks again, for those who tap the key rather than hold it
+        if (atPad && !e.repeat) {
+          push += 0.22;
+          lastAsk = performance.now();
+        }
         hold = 1;
       } else if (BACK.includes(e.code)) {
         hold = -1;
@@ -418,21 +704,24 @@ export function Walk() {
     const onKeyUp = (e: KeyboardEvent) => {
       shift = e.shiftKey;
       if (FORWARD.includes(e.code) || BACK.includes(e.code)) hold = 0;
-      if (FORWARD.includes(e.code)) blocked = false;
     };
-    // At the end of the page the wheel has nothing left to scroll: there it asks for, and then drives, the bonus run
+    // At the end of the page the wheel has nothing left to scroll: there it asks for the run. On the run it does nothing
     const onWheel = (e: WheelEvent) => {
       if (!onHome.current) return;
+      if (game !== "off") {
+        e.preventDefault();
+        return;
+      }
       const max = document.documentElement.scrollHeight - window.innerHeight;
       if (window.scrollY < max - 1) return;
       const now = performance.now();
-      if (bonusOn) {
-        if (e.deltaY < 0 && bonus > 0) e.preventDefault();
-        bonus = Math.max(0, bonus + e.deltaY * M_PER_PX);
-      } else if (atPad) {
+      if (atPad) {
         // The tail of the scroll that brought him here does not count: there has to be a pause first
         if (now - lastWheel > 350) wheelArmed = true;
-        if (wheelArmed && e.deltaY > 0) push += Math.min(0.2, e.deltaY / 500);
+        if (wheelArmed && e.deltaY > 0) {
+          push += Math.min(0.2, e.deltaY / 500);
+          lastAsk = now;
+        }
       }
       lastWheel = now;
     };
@@ -462,7 +751,7 @@ export function Walk() {
       if (e.code === "Enter" || e.code === "Space") release();
     };
     const onStageClick = (e: MouseEvent) => {
-      if (!isControl(e.target)) jump();
+      if (game === "off" && !isControl(e.target)) jump();
     };
     const noMenu = (e: Event) => e.preventDefault();
 
@@ -481,6 +770,15 @@ export function Walk() {
     btn.addEventListener("contextmenu", noMenu);
     laneBtn.addEventListener("click", onLane);
     stage.addEventListener("click", onStageClick);
+    stage.addEventListener("pointerdown", onStageDown);
+    stage.addEventListener("pointermove", onStageMove);
+    stage.addEventListener("pointerup", onStageUp);
+    stage.addEventListener("pointercancel", onStageUp);
+    playBtn.addEventListener("click", onPlay);
+    stopBtn.addEventListener("click", onStop);
+    againBtn.addEventListener("click", onAgain);
+    padBtn.addEventListener("click", onPad);
+    startBtn.addEventListener("click", onStart);
 
     // three.js loads after the page; until then the headline and bars are already there.
     // The lettering loads first, because everything written in the street is painted with it.
@@ -500,6 +798,7 @@ export function Walk() {
         paint();
         root.classList.add("is-live");
         raf = requestAnimationFrame(frame);
+        if (pending) startRun(true);
       })
       .catch(() => setFlat(true));
 
@@ -523,6 +822,16 @@ export function Walk() {
       btn.removeEventListener("contextmenu", noMenu);
       laneBtn.removeEventListener("click", onLane);
       stage.removeEventListener("click", onStageClick);
+      stage.removeEventListener("pointerdown", onStageDown);
+      stage.removeEventListener("pointermove", onStageMove);
+      stage.removeEventListener("pointerup", onStageUp);
+      stage.removeEventListener("pointercancel", onStageUp);
+      playBtn.removeEventListener("click", onPlay);
+      stopBtn.removeEventListener("click", onStop);
+      againBtn.removeEventListener("click", onAgain);
+      padBtn.removeEventListener("click", onPad);
+      startBtn.removeEventListener("click", onStart);
+      root.classList.remove("is-game");
       root.classList.remove("is-live");
       root.style.height = "";
       scene?.dispose();
@@ -564,10 +873,10 @@ export function Walk() {
 
         <main className="wk-main">
           <section className="wk-intro">
-            <h1>I&apos;m Dzaka, a forward deployed engineer in Sydney. I also walk 15,000 steps a day.</h1>
+            <h1>I&apos;m Dzaka, a forward deployed engineer in Sydney.</h1>
             <p>
               Walk with me through the work. Past the crossing, a yellow path carries the{" "}
-              <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} /> days so far.
+              <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} /> days of my 15,000-steps-a-day challenge so far.
             </p>
             <p className="wk-keys">
               <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -577,6 +886,11 @@ export function Walk() {
                 Hold <kbd>↑</kbd> or scroll to walk. <kbd>Shift</kbd> runs. <kbd>Space</kbd> jumps.
               </span>
               <span className="wk-narrow">Swipe up to walk. Tap to jump.</span>
+            </p>
+            <p className="wk-play">
+              <button className="wk-playbtn" type="button">
+                Skip to the running game
+              </button>
             </p>
           </section>
 
@@ -593,14 +907,10 @@ export function Walk() {
               if (!e.currentTarget.classList.contains("is-on")) window.scrollTo(0, document.documentElement.scrollHeight);
             }}
           >
-            <h2>
-              Day <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} />. That&apos;s today.
-            </h2>
+            <h2>That&apos;s the end of the walk.</h2>
             <p>
-              You walked <b className="wk-you-end">0</b> steps to get here. I counted {num.format(syncedTotal)} in my first{" "}
-              {syncedDays} days, many of them on this walking pad.{" "}
-              <DaysLeft since={WALK_START} total={YEAR_DAYS} fallback={YEAR_DAYS - FALLBACK_DAY} /> days to go, so follow along
-              to see if I make it.
+              You took <b className="wk-you-end">0</b> steps to get here. If you want to know more about my work, read my
+              résumé or email me.
             </p>
             <div className="wk-doors">
               <Link className="wk-btn wk-btn-solid" href="/resume" scroll={false}>
@@ -614,7 +924,69 @@ export function Walk() {
               </a>
             </div>
           </section>
+
+          <section className="wk-finale wk-over" tabIndex={-1} aria-labelledby="wk-over-title">
+            <div aria-live="polite">
+              <h2 className="wk-over-title" id="wk-over-title">
+                You ran 0 m.
+              </h2>
+              <p className="wk-over-body" />
+            </div>
+            <div className="wk-doors">
+              <Link className="wk-btn wk-btn-solid" href="/resume" scroll={false}>
+                Read the résumé
+              </Link>
+              <button className="wk-btn wk-over-again" type="button">
+                Run again
+                <kbd className="wk-wide">Space</kbd>
+              </button>
+              <button className="wk-btn wk-over-pad" type="button">
+                Back to the walking pad
+              </button>
+              <button className="wk-btn wk-over-start" type="button">
+                Back to the start
+              </button>
+            </div>
+          </section>
         </main>
+
+        <div className="wk-run" role="group" aria-label="The run" hidden>
+          <p className="wk-run-m">0 m</p>
+          <button className="wk-run-stop" type="button" aria-keyshortcuts="Escape">
+            Stop
+            <kbd className="wk-wide">Esc</kbd>
+          </button>
+        </div>
+
+        {/* The two rules of the run, shown beside him while he waits on the line */}
+        <div className="wk-rules" aria-live="polite" hidden>
+          <p>
+            <ConeIcon />
+            <span>
+              Cones are low.{" "}
+              <span className="wk-wide">
+                Press <kbd>Space</kbd> to jump them.
+              </span>
+              <span className="wk-narrow">Tap to jump them.</span>
+            </span>
+          </p>
+          <p>
+            <BarrierIcon />
+            <span>
+              Barriers are tall.{" "}
+              <span className="wk-wide">
+                Press <kbd>←</kbd> or <kbd>→</kbd> to go round them.
+              </span>
+              <span className="wk-narrow">Swipe left or right to go round them.</span>
+            </span>
+          </p>
+          <p className="wk-rules-go">
+            <span className="wk-wide">
+              Press <kbd>Space</kbd> to start.
+            </span>
+            <span className="wk-narrow">Tap to start.</span>
+          </p>
+        </div>
 
         <p className="wk-say" aria-live="polite" hidden />
         <button className="wk-lanebtn" type="button" hidden>
