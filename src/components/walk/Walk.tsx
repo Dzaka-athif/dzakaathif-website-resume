@@ -561,6 +561,8 @@ export function Walk() {
         root.classList.toggle("is-waiting", waiting);
         if (waiting) btn.removeAttribute("aria-pressed");
         else btn.setAttribute("aria-pressed", String(auto));
+        // The pause sits against the button's left edge, wherever its label puts that
+        if (waiting) root.style.setProperty("--walkw", `${btn.offsetWidth}px`);
       }
 
       // The route strip: which stop he is at, and the ones behind him filled in
@@ -1146,10 +1148,11 @@ export function Walk() {
           <span className="wk-walk-stop">Stop walking</span>
           <span className="wk-walk-next">Next board →</span>
         </button>
-        {/* While he waits at a board the walk button goes on to the next one, and this stops him there instead */}
-        <button className="wk-pausebtn" type="button" aria-label="Stop walking" title="Stop walking">
+        {/* While he waits at a board the walk button goes on to the next one, and this holds him there instead */}
+        <button className="wk-pausebtn" type="button" aria-label="Pause here" title="Pause here">
           <svg viewBox="0 0 10 10" aria-hidden>
-            <rect width="10" height="10" fill="currentColor" />
+            <rect x="1" width="3" height="10" fill="currentColor" />
+            <rect x="6" width="3" height="10" fill="currentColor" />
           </svg>
         </button>
 

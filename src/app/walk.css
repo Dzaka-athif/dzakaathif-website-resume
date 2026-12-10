@@ -36,6 +36,14 @@
   outline-offset: 3px;
 }
 
+/* Behind the street: if a phone's bars or a bounce past either end of the page ever show what is under it, it is
+   ink, the colour of the browser's own bars (the theme colour), not the light page. The plain page without WebGL
+   keeps its own */
+html:has(.wk:not(.is-flat)),
+html:has(.wk:not(.is-flat)) body {
+  background: var(--ink);
+}
+
 .wk-stage {
   position: sticky;
   top: 0;
@@ -635,29 +643,29 @@
   background: var(--white);
 }
 /*
- * Walking on his own he stops at each board to give it a read. Meanwhile the button goes on to the next board (its
- * bar showing the wait run out, after which he goes on anyway), and a square beside it stops him there instead
+ * Walking on his own he stops at each board to give it a read. Meanwhile the button, where it always is, goes on to
+ * the next board (its bar showing the wait run out, after which he goes on anyway), and a pause beside it holds him
+ * there to read for longer. Nothing else in the row moves: the button keeps its place, and the pause takes the room
+ * his counts leave while he stands still. --walkw is the button's width, measured as the wait begins
  */
 .wk-walk-next,
 .wk-pausebtn {
   display: none;
 }
 .wk.is-waiting .wk-walk-go,
-.wk.is-waiting .wk-walk-stop,
-.wk.is-waiting .wk-walkbtn svg {
+.wk.is-waiting .wk-walk-stop {
   display: none;
 }
 .wk.is-waiting .wk-walk-next {
   display: inline;
 }
 .wk.is-waiting .wk-walkbtn {
-  width: 12.5rem;
   background: var(--sign);
 }
 .wk-pausebtn {
   position: fixed;
   z-index: 7;
-  right: calc(var(--pad) + 12.5rem - 3px);
+  right: calc(var(--pad) + var(--walkw, 11rem) - 3px);
   bottom: var(--edge);
   width: 3.25rem;
   height: 3.25rem;
@@ -674,25 +682,32 @@
   background: var(--concrete, #e9edef);
 }
 .wk-pausebtn svg {
-  width: 0.85rem;
-  height: 0.85rem;
+  width: 1rem;
+  height: 1rem;
 }
 .wk.is-waiting .wk-pausebtn {
   display: flex;
 }
-/* The step-across button keeps clear of the square */
+/* The step-across button keeps clear of the pause */
 .wk.is-waiting .wk-lanebtn {
-  right: calc(var(--pad) + 12.5rem + 3.25rem + 0.5rem);
+  right: calc(var(--pad) + var(--walkw, 11rem) + 3.25rem + 0.5rem);
 }
 @media (max-width: 40rem) {
-  /* On a phone the pair takes the whole row, the square at the left; standing still, his counts can wait */
+  /* Walking for you, "Stop walking" and "Next board" share one width, so the button does not move between them;
+     the words say it without the walker, which leaves his counts their room */
+  .wk-walkbtn[aria-pressed="true"],
   .wk.is-waiting .wk-walkbtn {
-    left: calc(var(--pad) + 3.25rem - 3px);
-    width: auto;
+    min-width: 9.5rem;
+    padding: 0 0.9rem;
   }
-  .wk.is-waiting .wk-pausebtn {
-    left: var(--pad);
-    right: auto;
+  .wk-walkbtn[aria-pressed="true"] svg,
+  .wk.is-waiting .wk-walkbtn svg {
+    display: none;
+  }
+  .wk .wk-count i {
+    min-width: 4.8em;
+  }
+  .wk-pausebtn {
     bottom: var(--stack);
   }
   .wk.is-waiting .wk-hud {
