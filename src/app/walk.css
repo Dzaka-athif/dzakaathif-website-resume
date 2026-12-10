@@ -53,12 +53,29 @@ html:has(.wk:not(.is-flat)) body {
   height: 100vh;
   height: 100lvh;
   overflow: hidden;
+  /* The sky at the start of the walk, so the page's sky is already the street's before it loads; later changes
+     (a reload further along) ease across rather than jump */
+  --sky-1: rgb(47, 69, 125);
+  --sky-2: rgb(202, 139, 120);
   background: linear-gradient(var(--sky-1), var(--sky-2) 38%);
+  transition:
+    --sky-1 0.8s ease,
+    --sky-2 0.8s ease;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   /* A finger up or down scrolls the page, which walks him; across the street it is his to swipe */
   touch-action: pan-y pinch-zoom;
+}
+@property --sky-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c4dcee;
+}
+@property --sky-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eef5f7;
 }
 .wk-canvas,
 .wk-canvas canvas {
@@ -71,17 +88,177 @@ html:has(.wk:not(.is-flat)) body {
   display: block;
   image-rendering: pixelated;
 }
-/* The street comes up out of the dark once it is ready to draw */
+/* Hidden until the street is ready to draw; then it comes in from the ground up through the dither (WalkScene) */
 .wk-canvas {
   opacity: 0;
-  transition: opacity 0.9s var(--ease);
 }
 .wk.is-live .wk-canvas {
   opacity: 1;
 }
+/*
+ * Until the street is up, the button that walks him is its loading bar: white, filling with its own yellow as the
+ * street loads, so when it is full it is simply the button, and the street rises behind it. It says what it is
+ * waiting for from the start; six seconds in, the line beside it offers the résumé to read meanwhile.
+ * The walk's other controls wait with it
+ */
+.wk:not(.is-live):not(.is-flat) :is(.wk-walkbtn, .wk-lanebtn, .wk-hud, .wk-pausebtn) {
+  visibility: hidden;
+}
+/*
+ * The yellow is the button's own; what is still to load is a white strip over its right side, shrinking. It shrinks
+ * by transform, on the compositor, so the work of building the street can't make it stutter: a long transition that
+ * slows as it goes and never quite gets there (is-filling), then a quick run to nothing once the street is in
+ */
+/* The strip is measured from the button itself; on a phone the button sits in the start row with the hint, and
+   would otherwise take the whole row. Its left and bottom there are for when it stands alone, so they are dropped */
+.wk .wk-gobtn {
+  position: relative;
+  inset: auto;
+  isolation: isolate;
+}
+.wk .wk-gobtn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--white);
+  transform-origin: right;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+.wk:not(.is-live):not(.is-flat) .wk-gobtn::before {
+  transform: scaleX(0.97);
+}
+.wk.is-filling:not(.is-live) .wk-gobtn::before {
+  transform: scaleX(0.08);
+  transition: transform 11s cubic-bezier(0.12, 0.55, 0.3, 1);
+}
+.wk.is-filled:not(.is-live) .wk-gobtn::before {
+  transform: scaleX(0);
+  transition: transform 0.45s cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+/*
+ * Its two labels share one place. Loading, "Building the street…" with the walker on the move; once the street is
+ * up it slides out of the top as "Walk for me" slides up into its place
+ */
+.wk .wk-gobtn {
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+}
+.wk .wk-gobtn > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  transition:
+    opacity 0.25s var(--ease),
+    transform 0.5s var(--ease),
+    visibility 0s linear 0.5s;
+}
+.wk-gobtn .wk-wait,
+.wk.is-live .wk-gobtn .wk-wait {
+  opacity: 0;
+  transform: translateY(-1.1em);
+  visibility: hidden;
+}
+.wk:not(.is-live):not(.is-flat) .wk-gobtn .wk-ready {
+  opacity: 0;
+  transform: translateY(1.1em);
+  visibility: hidden;
+}
+.wk:not(.is-live):not(.is-flat) .wk-gobtn .wk-wait,
+.wk.is-live .wk-gobtn .wk-ready {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 0.3s var(--ease) 0.08s,
+    transform 0.5s var(--ease) 0.08s,
+    visibility 0s;
+}
+.wk-walking {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+}
+.wk-limb {
+  transform-box: view-box;
+  animation: wk-swing 0.7s ease-in-out infinite alternate;
+}
+.wk-leg-a,
+.wk-leg-b {
+  transform-origin: 12px 14px;
+}
+.wk-arm-a,
+.wk-arm-b {
+  transform-origin: 12px 8.4px;
+  animation-name: wk-swing-arm;
+}
+/* Each arm swings against the leg on its side */
+.wk-leg-b,
+.wk-arm-b {
+  animation-direction: alternate-reverse;
+}
+.wk-walking-body {
+  animation: wk-bob 0.35s ease-in-out infinite alternate;
+}
+@keyframes wk-swing {
+  from {
+    transform: rotate(27deg);
+  }
+  to {
+    transform: rotate(-27deg);
+  }
+}
+@keyframes wk-swing-arm {
+  from {
+    transform: rotate(-30deg);
+  }
+  to {
+    transform: rotate(30deg);
+  }
+}
+@keyframes wk-bob {
+  from {
+    transform: translateY(0.5px);
+  }
+  to {
+    transform: translateY(-0.6px);
+  }
+}
+.wk-slow {
+  display: none;
+}
+.wk.is-crawl:not(.is-live) .wk-slow {
+  display: inline;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  pointer-events: auto;
+}
+.wk.is-crawl:not(.is-live) :is(.wk-play, .wk-swipe) {
+  display: none;
+}
+/* The intro's button keeps one width whatever it says */
+.wk-btn.wk-introwalk {
+  min-width: 13.5rem;
+  justify-content: center;
+}
 @media (prefers-reduced-motion: reduce) {
+  .wk .wk-gobtn,
+  .wk .wk-gobtn > span,
+  .wk .wk-gobtn::before {
+    transition: none !important;
+  }
+  .wk-limb,
+  .wk-walking-body {
+    animation: none;
+  }
+  /* The street does not come in through the dither: it fades, quickly */
   .wk-canvas {
-    transition: none;
+    transition: opacity 0.3s linear;
   }
 }
 
@@ -954,7 +1131,8 @@ html:has(.wk:not(.is-flat)) body {
       transform 0.15s var(--ease),
       visibility 0s 0.15s;
   }
-  .wk.is-intro .wk-start {
+  .wk.is-intro .wk-start,
+  .wk:not(.is-live):not(.is-flat) .wk-start {
     opacity: 1;
     visibility: visible;
     transform: none;
@@ -981,6 +1159,19 @@ html:has(.wk:not(.is-flat)) body {
       -2px 2px var(--ink),
       2px -2px var(--ink),
       -2px -2px var(--ink);
+  }
+  /* Slow to load, the résumé link takes the hint's place, lettered the same way */
+  .wk.is-crawl:not(.is-live) .wk-start .wk-slow {
+    order: -1;
+    color: var(--white);
+    font-size: 0.9rem;
+    font-weight: 800;
+    text-decoration: none;
+    text-shadow:
+      2px 0 var(--ink),
+      -2px 0 var(--ink),
+      0 2px var(--ink),
+      0 -2px var(--ink);
   }
   .wk-swipe svg {
     width: 1rem;

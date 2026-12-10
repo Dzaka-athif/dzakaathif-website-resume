@@ -136,6 +136,23 @@ body {
   .resume-doc > footer {
     display: none;
   }
+  /* Printed from the overlay over the walk: the résumé alone, as on its own page */
+  body:has(.resume-scrim) .wk {
+    display: none !important;
+  }
+  .resume-scrim {
+    position: static !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
+  }
+  .resume-sheet {
+    width: auto;
+    box-shadow: none;
+  }
 }
 
 @media (min-width: 48rem) {

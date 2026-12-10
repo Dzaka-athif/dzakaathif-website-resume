@@ -364,14 +364,20 @@ export class WalkScene {
   private skyLow = [new THREE.Color(0xd6e9f2), new THREE.Color(0xf5a678), new THREE.Color(0x2b3a78)];
   private tmp = new THREE.Color();
 
+  /** Settles once the city's buildings and his moves are in, so the street can be shown whole. */
+  readonly ready: Promise<void>;
+  private cityIn: () => void = () => {};
+
   constructor(
     private mount: HTMLElement,
     private opts: WalkSceneOptions,
   ) {
+    const city = new Promise<void>((r) => (this.cityIn = r));
     this.end = dayX(opts.today);
     this.lapFrom = this.end + LAP_AFTER;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+    // With alpha, so the street can come in over the page's own sky through the dither (see reveal below)
+    const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.BasicShadowMap;
@@ -428,8 +434,8 @@ export class WalkScene {
 
     // People
     this.me = new Figure(ME, this.voxMat);
-    // The motion clips come in after the street is up; until then everyone walks in the drawn poses
-    void loadMotion();
+    // The street is shown once the city and the motion clips are in; without the clips everyone walks in the drawn poses
+    this.ready = Promise.all([city, loadMotion()]).then(() => undefined);
     this.scene.add(this.me.root);
     TEAM.forEach((outfit, i) => {
       const fig = new Figure(outfit, this.voxMat);
@@ -1065,6 +1071,7 @@ export class WalkScene {
         return kit.build();
       };
       this.cityLoaded = true;
+      this.cityIn();
       this.lapReady?.();
     });
   }
@@ -2225,6 +2232,8 @@ export class WalkScene {
     if (this.born < 0) this.born = now;
     const still = this.opts.reducedMotion;
     const open = still ? 0 : 1 - smooth(0, 1700, now - this.born);
+    // The street comes in from the ground up through the dither as the camera rises into place, not all at once
+    this.ditherPass.uniforms.reveal.value = still ? 1 : smooth(0, 1400, now - this.born);
     this.velS += (this.vel - this.velS) * Math.min(1, f.dt * 4);
     const lag = still ? 0 : clamp(this.velS * 0.07, -1, 2.6);
     // For a landmark the camera swings round behind him to look across at it. A wide screen also puts him off

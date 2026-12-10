@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { profile } from "@/content";
 import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
+import { ResumeOverlay } from "@/components/ResumeOverlay";
+import { PrintButton } from "@/components/PrintButton";
 import { BLOCKS, blockStart, SPEED_LIMIT, DAY_GAP, FORK, READ, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
@@ -136,6 +138,20 @@ const WalkerIcon = () => (
   </svg>
 );
 
+/* The same walker on the move, for while the street loads: arms and legs swing about the shoulder and hip */
+const WalkingIcon = () => (
+  <svg className="wk-walking" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+    <g className="wk-walking-body">
+      <circle cx="12" cy="3.6" r="2" fill="currentColor" stroke="none" />
+      <path className="wk-limb wk-arm-b" d="M12 8.4v5.2" />
+      <path className="wk-limb wk-leg-b" d="M12 14v7" />
+      <path d="M12 7.6V14" />
+      <path className="wk-limb wk-leg-a" d="M12 14v7" />
+      <path className="wk-limb wk-arm-a" d="M12 8.4v5.2" />
+    </g>
+  </svg>
+);
+
 /* The three things on the lanes of the run, drawn the way they stand in the street */
 const ConeIcon = () => (
   <svg className="wk-rules-pic" viewBox="0 0 24 16" aria-hidden shapeRendering="crispEdges">
@@ -168,10 +184,38 @@ const BarIcon = () => (
   </svg>
 );
 
-export function Walk() {
+export function Walk({ resume }: { resume: React.ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const onHome = useRef(true);
+  /*
+   * The résumé opens over the street without leaving the page: the address stays the same, so a reload is the walk
+   * again, and /resume stays the page to hand out. It takes a step in the history all the same, so a phone's back
+   * gesture closes it rather than leaving the site; closing it any other way goes back over that step.
+   */
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const openResume = () => {
+    window.history.pushState({ ...window.history.state, resume: true }, "");
+    setResumeOpen(true);
+  };
+  const closeResume = () => {
+    if (window.history.state?.resume) window.history.back();
+    else setResumeOpen(false);
+  };
+  // A link to /resume in the walk opens it here; with a modifier key (a new tab, say) it is a link as ever
+  const onResumeLink = (e: React.MouseEvent) => {
+    const a = (e.target as Element).closest?.('a[href="/resume"]');
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openResume();
+  };
+  useEffect(() => {
+    // Reloaded with it open, the page comes back without it, so the step it took is cleared
+    if (window.history.state?.resume) window.history.replaceState({ ...window.history.state, resume: false }, "");
+    const onPop = () => setResumeOpen(!!window.history.state?.resume);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   // Without WebGL the same content is laid out as a plain page.
   const [flat, setFlat] = useState(false);
   // Sound is off until asked for
@@ -191,8 +235,8 @@ export function Walk() {
   };
 
   useEffect(() => {
-    onHome.current = pathname === "/";
-  }, [pathname]);
+    onHome.current = pathname === "/" && !resumeOpen;
+  }, [pathname, resumeOpen]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -828,7 +872,7 @@ export function Walk() {
       hopFor = RUN.hop;
     };
     const onPlay = () => {
-      if (scene) startRun(true);
+      if (live) startRun(true);
       else pending = true;
     };
     const onAgain = () => startRun();
@@ -975,7 +1019,11 @@ export function Walk() {
       setAuto(!auto);
     };
     const onPause = () => setAuto(false);
-    const onIntroWalk = () => setAuto(true);
+    const onIntroWalk = () => {
+      setAuto(true);
+      // Asked before the street is up, he sets off the moment it is
+      if (!live) waitSay("Off as soon as it's up!");
+    };
     const onStageClick = (e: MouseEvent) => {
       if (game !== "off" || isControl(e.target) || performance.now() - swipedAt <= 400) return;
       // Waiting at a board, a tap goes on to the next one; otherwise it jumps
@@ -1042,12 +1090,36 @@ export function Walk() {
     padBtn.addEventListener("click", onPad);
     startBtn.addEventListener("click", onStart);
 
+    // Until the street is up the walk buttons say it is being built and fill with yellow as it loads; six
+    // seconds in, the line beside them offers the résumé to read meanwhile. A slow load is announced when it is done
+    let live = false;
+    let slow = false;
+    const goBtns = [introWalk, phoneGo];
+    const loadSay = $("[data-loadsay]");
+    const waitSay = (words: string) => root.querySelectorAll(".wk-wait-say").forEach((el) => (el.textContent = words));
+    goBtns.forEach((b) => b.setAttribute("aria-disabled", "true"));
+    // The fill runs on the compositor, as a long easing transition (is-filling) that slows as it goes and never
+    // quite arrives, so the work of building the street can't make it stutter; once the street is in it runs on
+    // to full (is-filled). The class goes on a frame after the first paint, so the transition has a start to run from
+    const fillRaf = requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-filling")));
+    const slowT = setTimeout(() => (slow = true), 1000);
+    const crawlT = setTimeout(() => root.classList.add("is-crawl"), 6000);
+    const goLive = () => {
+      clearTimeout(slowT);
+      clearTimeout(crawlT);
+      cancelAnimationFrame(fillRaf);
+      goBtns.forEach((b) => b.removeAttribute("aria-disabled"));
+      if (slow) loadSay.textContent = "Street's ready!";
+      root.classList.remove("is-crawl", "is-filling", "is-filled");
+      live = true;
+    };
+
     // three.js loads after the page; until then the headline and bars are already there.
     // The lettering loads first, because everything written in the street is painted with it.
     Promise.all([import("./WalkScene"), loadPlateFonts(fonts).catch(() => undefined)])
       .then(([{ WalkScene }]) => {
         if (dead) return;
-        scene = new WalkScene(mount, {
+        const s = new WalkScene(mount, {
           today,
           reducedMotion,
           font: fonts.sans,
@@ -1056,16 +1128,35 @@ export function Walk() {
             stage.style.setProperty("--sky-2", low);
           },
         });
+        scene = s;
         layout();
         paint();
-        root.classList.add("is-live");
-        raf = requestAnimationFrame(frame);
-        if (pending) startRun(true);
+        // The street comes up once it is whole, not building by building; a model that hangs holds it back 12s at most.
+        // The buttons finish filling first, so the yellow lands a moment before the street comes in
+        return Promise.race([s.ready, new Promise((r) => setTimeout(r, 12000))])
+          .then(() => {
+            root.classList.add("is-filled");
+            // The fill runs out (0.45s), and a beat for the yellow to land before the street comes in
+            return new Promise((r) => setTimeout(r, reducedMotion ? 0 : 600));
+          })
+          .then(() => {
+            if (dead) return;
+            goLive();
+            root.classList.add("is-live");
+            raf = requestAnimationFrame(frame);
+            if (pending) startRun(true);
+          });
       })
-      .catch(() => setFlat(true));
+      .catch(() => {
+        goLive();
+        setFlat(true);
+      });
 
     return () => {
       dead = true;
+      cancelAnimationFrame(fillRaf);
+      clearTimeout(slowT);
+      clearTimeout(crawlT);
       sound.current?.dispose();
       sound.current = null;
       cancelAnimationFrame(raf);
@@ -1096,16 +1187,19 @@ export function Walk() {
       padBtn.removeEventListener("click", onPad);
       startBtn.removeEventListener("click", onStart);
       root.classList.remove("is-game");
-      root.classList.remove("is-live");
+      root.classList.remove("is-live", "is-crawl", "is-filling", "is-filled");
       root.style.height = "";
       scene?.dispose();
     };
   }, []);
 
   return (
-    <div ref={rootRef} className={`wk${flat ? " is-flat" : ""}`}>
+    <>
+    <div ref={rootRef} className={`wk${flat ? " is-flat" : ""}`} onClickCapture={onResumeLink}>
       <div className="wk-stage">
         <div className="wk-canvas" aria-hidden />
+        {/* Says when the street is taking a while, and when it is up */}
+        <p className="sr-only" aria-live="polite" data-loadsay />
 
         <header className="wk-bar">
           <Link className="wk-me" href="/">
@@ -1158,10 +1252,19 @@ export function Walk() {
 
         {/* On a phone the intro's way in sits under the thumb, below a smaller intro, so the street stays in view */}
         <div className="wk-start">
-          <button className="wk-startbtn" type="button">
-            <WalkerIcon />
-            Walk with me
+          <button className="wk-startbtn wk-gobtn" type="button">
+            <span className="wk-ready">
+              <WalkerIcon />
+              Walk with me
+            </span>
+            <span className="wk-wait">
+              <WalkingIcon />
+              <span className="wk-wait-say">Building the street…</span>
+            </span>
           </button>
+          <Link className="wk-slow" href="/resume" scroll={false}>
+            Taking a while! Read my résumé meanwhile →
+          </Link>
           <p className="wk-swipe">
             <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M8 14V3M3.5 7.5 8 3l4.5 4.5" />
@@ -1215,10 +1318,19 @@ export function Walk() {
               <span className="wk-narrow">Swipe up to walk, sideways to change path. Tap to jump.</span>
             </p>
             <p className="wk-go">
-              <button className="wk-btn wk-btn-solid wk-introwalk" type="button">
-                <WalkerIcon />
-                Walk for me
+              <button className="wk-btn wk-btn-solid wk-introwalk wk-gobtn" type="button">
+                <span className="wk-ready">
+                  <WalkerIcon />
+                  Walk for me
+                </span>
+                <span className="wk-wait">
+                  <WalkingIcon />
+                  <span className="wk-wait-say">Building the street…</span>
+                </span>
               </button>
+              <Link className="wk-slow" href="/resume" scroll={false}>
+                Taking a while! Read my résumé meanwhile →
+              </Link>
               <span className="wk-play">
                 or{" "}
                 <button className="wk-playbtn" type="button">
@@ -1376,5 +1488,11 @@ export function Walk() {
         </div>
       </div>
     </div>
+    {resumeOpen && (
+      <ResumeOverlay onClose={closeResume} actions={<PrintButton />}>
+        {resume}
+      </ResumeOverlay>
+    )}
+    </>
   );
 }

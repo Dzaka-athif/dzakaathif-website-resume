@@ -11,6 +11,9 @@ export const DitherShader = {
     pixelSize: { value: 3 },
     levels: { value: 7 },
     strength: { value: 1 },
+    /* How much of the picture is in, 0 to 1: below 1 it comes in through the same dither, from the bottom up, and
+       what is not in yet is see-through (on a canvas with alpha, the page behind shows) */
+    reveal: { value: 1 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -24,6 +27,7 @@ export const DitherShader = {
     uniform float pixelSize;
     uniform float levels;
     uniform float strength;
+    uniform float reveal;
     varying vec2 vUv;
 
     float bayer4(vec2 p) {
@@ -39,7 +43,8 @@ export const DitherShader = {
       vec2 cell = floor(gl_FragCoord.xy / pixelSize);
       float t = bayer4(cell) - 0.5;
       vec3 q = floor(c.rgb * levels + t * strength + 0.5) / levels;
-      gl_FragColor = vec4(clamp(q, 0.0, 1.0), 1.0);
+      float a = step(vUv.y * 0.6 + (t + 0.5) * 0.4, reveal);
+      gl_FragColor = vec4(clamp(q, 0.0, 1.0) * a, a);
     }
   `,
 };
