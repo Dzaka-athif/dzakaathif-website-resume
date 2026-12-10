@@ -230,6 +230,7 @@ export function Walk() {
     let speed = 0;
     let run = 0;
     let jumpAt = -1e9;
+    let rollAt = -1e9;
     // Asking to keep walking at the pad gets a word from him and then the run. `push` is how long the asking has gone on
     let push = 0;
     let lastAsk = -1e9;
@@ -422,6 +423,7 @@ export function Walk() {
         dt,
         walk,
         jumpAt,
+        rollAt,
         lane: laneAt,
         run,
         pace: reducedMotion ? 0 : speed,
@@ -451,7 +453,7 @@ export function Walk() {
       // Sound, when it is on: a footfall for each step he takes on the ground, and the camera's shutter
       const stepNo = Math.floor(x / STEP);
       if (stepNo !== lastStep) {
-        if (now - jumpAt > 480 && Math.abs(stepNo - lastStep) < 4) sound.current?.step(stepNo % 2 === 0, speed > WALK_SPEED + 6);
+        if (now - jumpAt > 480 && now - rollAt > RUN.roll * 1000 && Math.abs(stepNo - lastStep) < 4) sound.current?.step(stepNo % 2 === 0, speed > WALK_SPEED + 6);
         lastStep = stepNo;
       }
       if (scene.flashAt !== lastFlash) {
@@ -511,6 +513,12 @@ export function Walk() {
     const jump = () => {
       if (performance.now() - jumpAt > 520) jumpAt = performance.now();
     };
+    /** On the run, down rolls: not while he is in the air, and not again until he is up from the last one. */
+    const roll = () => {
+      const now = performance.now();
+      if (game !== "run" || ready || now - jumpAt < RUN.jump * 1000 || now - rollAt < RUN.roll * 1000) return;
+      rollAt = now;
+    };
     /** How far he has run, counted from the line he starts on. */
     const ran = () => Math.max(0, Math.floor(x - end - RUN.start));
     const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest("a, button");
@@ -535,7 +543,7 @@ export function Walk() {
       fell = 0;
       plateDue = 0;
       lane = laneWas = 0;
-      laneHopAt = hopAt = -1e9;
+      laneHopAt = hopAt = rollAt = -1e9;
       track = course(Math.floor(now * 1000) || 1, !taught);
       track.extend(160);
       scene.setCourse(track.rows);
@@ -647,8 +655,8 @@ export function Walk() {
     const onStop = () => endRun("stop");
     const onPad = () => leaveRun();
     const onStart = () => leaveRun(true);
-    // On the run a swipe across the street changes lane and a tap jumps. A swipe up or down, which walked him a
-    // moment ago, does nothing here, and neither does a finger left resting on the glass
+    // On the run a swipe across the street changes lane, a tap or a swipe up jumps, and a swipe down rolls.
+    // A finger left resting on the glass does nothing
     let swipe: { x: number; y: number; t: number; done: boolean } | null = null;
     const onStageDown = (e: PointerEvent) => {
       swipe = game === "run" && !isControl(e.target) ? { x: e.clientX, y: e.clientY, t: performance.now(), done: false } : null;
@@ -661,7 +669,12 @@ export function Walk() {
         swipe.done = true;
         if (ready) go();
         else move(dx > 0 ? 1 : -1);
-      } else if (Math.hypot(dx, dy) > 14) swipe.done = Math.abs(dy) > Math.abs(dx);
+      } else if (Math.abs(dy) > 26 && Math.abs(dy) > Math.abs(dx)) {
+        swipe.done = true;
+        if (ready) go();
+        else if (dy > 0) roll();
+        else jump();
+      }
     };
     const onStageUp = () => {
       if (swipe && !swipe.done && game === "run" && performance.now() - swipe.t < 400) {
@@ -687,9 +700,10 @@ export function Walk() {
           else if (!e.repeat) {
             // On the line any of his keys is the word to go, the walk key included
             if (ready) go();
-            // Running, he needs no walk key: left and right step across, Space jumps
+            // Running, he needs no walk key: left and right step across, Space jumps, down rolls
             else if (steer) move(steer);
             else if (e.code === "Space") jump();
+            else if (BACK.includes(e.code)) roll();
           }
         } else if (press) {
           // Not straight away: Space was the jump key a moment ago

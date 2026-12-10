@@ -5,6 +5,7 @@ My resume site: a one-room pixel-art diorama. Click the desk, bookshelf, bed or 
 - **Stack:** Next.js (App Router), Tailwind CSS, three.js
 - **Look:** the room is rendered at low resolution with normal/depth edge outlines and an ordered (Bayer) dither so it reads as pixel art
 - **Furniture:** [Kenney Furniture Kit](https://kenney.nl/assets/furniture-kit) (CC0), see `public/models/KENNEY-LICENSE.txt`
+- **Walker animation:** [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) (CC0), see `public/motion/QUATERNIUS-LICENSE.txt`. The clips are retargeted onto the voxel walker by `node scripts/bake-motion.mjs <AnimationLibrary_Godot_Standard.glb>`, which writes `public/motion/walker.json`
 
 ## Editing content
 

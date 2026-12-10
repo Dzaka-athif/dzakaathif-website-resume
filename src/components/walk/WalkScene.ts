@@ -5,6 +5,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { DitherShader } from "../pixelDither";
 import { Figure } from "./Figure";
+import { loadMotion } from "./motion";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
 import { KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rushAt, type Kind, type Row } from "./run";
@@ -45,6 +46,9 @@ const CLOUD_SPAN = 260;
 
 const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color, ...extra });
+
+/** Seconds from touching down after a jump to running freely again. */
+const LAND = 0.38;
 
 /* The walker and the team: one voxel figure (Figure.ts) in different clothes. */
 
@@ -107,6 +111,8 @@ export type Frame = {
   dt: number;
   walk: number;
   jumpAt: number;
+  /** When he last went into a roll, on the run. */
+  rollAt: number;
   lane: number;
   run: number;
   pace: number;
@@ -284,6 +290,8 @@ export class WalkScene {
 
     // People
     this.me = new Figure(ME, this.voxMat);
+    // The motion clips come in after the street is up; until then everyone walks in the drawn poses
+    void loadMotion();
     this.scene.add(this.me.root);
     TEAM.forEach((outfit, i) => {
       const fig = new Figure(outfit, this.voxMat);
@@ -1292,6 +1300,34 @@ export class WalkScene {
     this.knocked = null;
   }
 
+  /**
+   * Jumping, landing, rolling and hopping across, laid over a figure's stride as motion clips.
+   * delay: how many seconds behind him this one does it (the team jump a beat after him, one after another).
+   */
+  private moves(fig: Figure, f: Frame, now: number, delay = 0, hops = false) {
+    const jt = (now - f.jumpAt) / 1000 - delay;
+    const rt = (now - f.rollAt) / 1000 - delay;
+    if (f.rollAt > f.jumpAt && rt >= 0 && rt < RUN.roll) {
+      // Down onto his hands, over his shoulder and up again, eased in and out of his stride
+      const u = rt / RUN.roll;
+      fig.act("roll", u, smooth(0, 0.06, u) * (1 - smooth(0.8, 1, u)));
+    } else if (jt >= 0 && jt < RUN.jump) {
+      // Off the ground he tucks his knees up, then reaches down for the landing
+      const a = jt / RUN.jump;
+      fig.act("jumpStart", 0.07 + 0.53 * a, smooth(0, 0.1, a));
+      fig.act("jumpLand", 0, smooth(0.62, 1, a));
+    } else if (jt >= RUN.jump && jt < RUN.jump + LAND) {
+      // He lands into a crouch, and runs on out of it. On the run there is no time for a deep one
+      const l = (jt - RUN.jump) / LAND;
+      fig.act("jumpLand", 0.32 * l, (1 - smooth(0.35, 1, l)) * (1 - 0.35 * f.game));
+    }
+    if (hops && !this.opts.reducedMotion) {
+      // Across a lane he gathers his legs under him, as in a small jump
+      const ht = (now - f.hopAt) / (f.hopFor * 1000);
+      if (ht > 0 && ht < 1) fig.act("jumpStart", 0.2, 0.55 * Math.sin(Math.PI * ht));
+    }
+  }
+
   /** He ran into the thing in this row and lane: cones go over, a barrier rocks and stays up. */
   knock(d: number, lane: number, low: boolean, now: number) {
     this.knocked = { d, lane, at: now, low };
@@ -1902,6 +1938,7 @@ export class WalkScene {
     const ground = ROAD_Y * dip + PAD_H * smooth(this.end - 0.75, this.end - 0.55, x) * (1 - smooth(this.end + 0.2, this.end + 0.7, x));
 
     this.me.pose(phi, walk, STEP / 2, f.run);
+    this.moves(this.me, f, now, 0, true);
     // He looks at the billboard he is reading: across at one beside the path, up at one that spans it
     const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
     const across = board && !this.overhead ? -Math.atan2(board.cz - this.z, Math.max(1, board.sign.x - x)) : 0;
@@ -1949,6 +1986,7 @@ export class WalkScene {
       r.visible = near;
       if (!near) continue;
       c.fig.pose(phi + c.k * 1.7, withMe ? walk : 0, STEP / 2, f.run);
+      if (withMe) this.moves(c.fig, f, now, c.k * 0.09);
       const [dx, dz] = CREW_SPOTS[c.k - 1];
       r.position.set(cx + dx, withMe ? hop(c.k * 0.09) : 0, dz * (this.narrow ? 0.82 : 1));
       // When he turns to walk back they turn with him, one a beat after another

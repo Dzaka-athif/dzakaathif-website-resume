@@ -29,6 +29,8 @@ export const RUN = {
   hop: 0.26,
   /** Seconds a jump lasts. */
   jump: 0.5,
+  /** Seconds a roll lasts, from going down to being up and running again. */
+  roll: 0.75,
 };
 
 /** Two things stand on the lanes, and they look nothing alike: cones are low and he jumps them, a barrier is tall and he goes round it. */
