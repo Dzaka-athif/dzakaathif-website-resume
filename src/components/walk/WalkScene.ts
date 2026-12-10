@@ -7,7 +7,7 @@ import { DitherShader } from "../pixelDither";
 import { Figure } from "./Figure";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
-import { KINDS, LAP, LAP_AFTER, MARK, RUN, type Kind, type Row } from "./run";
+import { KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rushAt, type Kind, type Row } from "./run";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -149,6 +149,9 @@ export class WalkScene {
   private lastX = 0;
   private halfView = 1;
   private fov = 50;
+  /** How far the run has got towards flat out, eased, for the view and the wind. */
+  private rush = 0;
+  private rushWas = 0;
   private gust = 0;
   private gaze = 0;
   private gazeUp = 0;
@@ -1406,7 +1409,7 @@ export class WalkScene {
     const g = this.gust;
     this.wind.visible = g > 0.04;
     if (!this.wind.visible) return;
-    this.windT += dt * (0.4 + 1.2 * g);
+    this.windT += dt * (0.4 + 1.2 * g) * (1 + 1.3 * this.rush);
     const cam = this.camera.position;
     this.streaks.forEach((s, i) => {
       const u = (s.p + this.windT * s.v) % 1;
@@ -1703,7 +1706,7 @@ export class WalkScene {
     // The camera follows straight behind him and looks straight up the path. Tall screens sit closer and higher.
     const t = clamp((aspect - 0.62) / (1.35 - 0.62), 0, 1);
     this.fov = lerp(58, 40, t);
-    this.camera.fov = this.fov + 9 * this.gust;
+    this.camera.fov = this.fov + 9 * this.gust + 7 * this.rush;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.halfView = Math.tan((this.camera.fov * Math.PI) / 360) * aspect;
@@ -1768,9 +1771,10 @@ export class WalkScene {
       const d = x - this.end;
       const hitAt = this.knocked;
       while (this.rowLo < rows.length && rows[this.rowLo].d < d - 14) this.rowLo++;
-      for (let i = this.rowLo; i < rows.length && rows[i].d < d + RUN.ahead; i++) {
+      const ahead = aheadAt(d);
+      for (let i = this.rowLo; i < rows.length && rows[i].d < d + ahead; i++) {
         // Each one comes up out of the road as it comes into view, so the far end of the lanes is never a crowd
-        const up = smooth(RUN.ahead, RUN.ahead - 9, rows[i].d - d);
+        const up = smooth(ahead, ahead - 9, rows[i].d - d);
         for (let lane = 0; lane < 3; lane++) {
           const kind = rows[i].kinds[lane];
           const g = kind ? this.props[kind][used[kind]] : null;
@@ -1802,10 +1806,18 @@ export class WalkScene {
     this.lane = f.lane;
     // Running: the view opens out and wind streaks past
     const gust = f.run;
-    if (Math.abs(gust - this.gust) > 0.002) {
+    // and the faster the run gets, the wider the view and the harder the wind
+    const rush = this.course && f.game > 0.5 ? rushAt(x - this.end) : 0;
+    this.rush += (rush - this.rush) * Math.min(1, f.dt * 2);
+    if (Math.abs(gust - this.gust) > 0.002 || Math.abs(this.rush - this.rushWas) > 0.002) {
       this.gust = gust;
-      camera.fov = this.fov + 9 * this.gust;
+      this.rushWas = this.rush;
+      camera.fov = this.fov + 9 * this.gust + 7 * this.rush;
       camera.updateProjectionMatrix();
+      // The fog draws back too, so what is coming can be seen in time
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = 30 + 25 * this.rush;
+      fog.far = 115 + 60 * this.rush;
       this.halfView = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     }
     // The camera has weight: it starts close behind him and draws back as the page opens, and at speed he pulls

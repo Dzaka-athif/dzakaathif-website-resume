@@ -18,12 +18,13 @@ export const RUN = {
   start: 7.5,
   /** Nothing is in the way before this. */
   clear: 46,
-  /** What is on the lanes comes into view this far ahead of him. */
+  /** What is on the lanes comes into view this far ahead of him at the start, and at most this far once he is flying. */
   ahead: 62,
-  /** Metres a second: the pace at the start, and the pace it builds to. */
-  slow: 13,
-  fast: 25,
-  buildOver: 1700,
+  aheadMost: 125,
+  /** Metres a second: the pace at the start, how much faster it gets each second, and where it stops. */
+  slow: 16,
+  gain: 0.5,
+  top: 80,
   /** Seconds to hop from one lane to the next. */
   hop: 0.26,
   /** Seconds a jump lasts. */
@@ -38,7 +39,15 @@ export const LOW: Record<Kind, boolean> = { cones: true, barrier: false };
 export type Row = { d: number; kinds: (Kind | null)[] };
 export type Hit = { kind: Kind; d: number; lane: number };
 
-export const paceAt = (d: number) => RUN.slow + (RUN.fast - RUN.slow) * Math.min(1, d / RUN.buildOver);
+/**
+ * He keeps getting faster for as long as he lasts, by the same amount every second, the way a thing speeds up
+ * under a steady push: 58 km/h at the start, 112 after half a minute, 166 after a minute, flat out at 288 after two.
+ */
+export const paceAt = (d: number) => Math.min(RUN.top, Math.sqrt(RUN.slow * RUN.slow + 2 * RUN.gain * Math.max(0, d)));
+/** 0 at the start, 1 flat out. */
+export const rushAt = (d: number) => (paceAt(d) - RUN.slow) / (RUN.top - RUN.slow);
+/** The faster he goes, the further ahead things come into view, so there is always about the same time to see them. */
+export const aheadAt = (d: number) => Math.min(RUN.aheadMost, Math.max(RUN.ahead, paceAt(d) * 1.65));
 
 /** Beside a landmark the lanes are left clear, so it can be looked at. */
 const sightseeing = (d: number) => {
@@ -73,7 +82,8 @@ export function course(seed: number, teach = false) {
     rows,
     extend(to: number) {
       while (d < to) {
-        const wait = 0.78 + rnd() * 0.55; // seconds between this row and the last
+        // Seconds between this row and the last. Flat out they come a little closer together in time as well
+        const wait = (0.78 + rnd() * 0.55) * (1 - 0.15 * rushAt(d));
         if (!sightseeing(d)) {
           // With little time since the last row, the clear lane is the same one or the one beside it
           const reach = wait < 1 ? 1 : 2;

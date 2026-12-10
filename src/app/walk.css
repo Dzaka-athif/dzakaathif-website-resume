@@ -621,6 +621,34 @@
   font-weight: 500;
   color: var(--sign);
 }
+/* How fast he is going, with a bar that fills on the way to flat out */
+.wk-run-v {
+  --rush: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--white);
+  white-space: nowrap;
+}
+.wk-run-kmh {
+  display: inline-block;
+  min-width: 2.2em;
+  text-align: right;
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.wk-run-v i {
+  display: block;
+  height: 4px;
+  background: color-mix(in srgb, var(--white) 22%, transparent);
+  background-image: linear-gradient(var(--sign), var(--sign));
+  background-repeat: no-repeat;
+  background-size: calc(var(--rush) * 100%) 100%;
+}
+.wk-run-v.is-flat-out {
+  color: var(--sign);
+}
 .wk-run-stop {
   display: inline-flex;
   align-items: center;

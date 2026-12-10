@@ -198,6 +198,8 @@ export function Walk() {
     };
     const runBox = $(".wk-run");
     const runM = $(".wk-run-m");
+    const runV = $(".wk-run-v");
+    const runKmh = $(".wk-run-kmh");
     const rules = $(".wk-rules");
     const stopBtn = $<HTMLButtonElement>(".wk-run-stop");
     const over = $(".wk-over");
@@ -239,6 +241,7 @@ export function Walk() {
     // The run past the pad: he runs on his own down three lanes, and the visitor steers him round what is on them
     let game: "off" | "run" | "over" = "off";
     let bonus = 0; // metres past the pad
+    let runPace = 0; // how fast he is running, in metres a second
     let track = course(1);
     let runAt = 0;
     let overAt = 0;
@@ -326,7 +329,10 @@ export function Walk() {
         // He comes off the pad and round the desk to the start of the lanes and waits there. Told to go, he builds
         // up to the pace for how far he has come
         if (ready) bonus = Math.min(RUN.start, bonus + Math.min(8, build) * dt);
-        else bonus += Math.min(paceAt(bonus), build) * dt;
+        else {
+          runPace = Math.min(paceAt(bonus), build);
+          bonus += runPace * dt;
+        }
         track.extend(bonus + 150);
         const waiting = ready && bonus >= RUN.start && now > sayUntil;
         if (rules.hidden === waiting) rules.hidden = !waiting;
@@ -463,7 +469,13 @@ export function Walk() {
         // The run: the distance has a box of its own, so the bar only names what he is running past
         const mark = scene.markNear(x);
         line = mark ? `The run · ${mark}` : "The run";
-        if (game === "run") text(runM, `${num.format(ran())}\u00a0m`);
+        if (game === "run") {
+          text(runM, `${num.format(ran())}\u00a0m`);
+          const kmh = ready ? 0 : Math.round(runPace * 3.6);
+          text(runKmh, String(kmh));
+          runV.style.setProperty("--rush", String(Math.max(0, (runPace - RUN.slow) / (RUN.top - RUN.slow))));
+          runV.classList.toggle("is-flat-out", runPace >= RUN.top - 0.01);
+        }
       } else if (onYellow && day >= 1) {
         // On the challenge path: the day he is standing on
         const d = Math.min(day, today);
@@ -535,6 +547,10 @@ export function Walk() {
       runBox.hidden = false;
       rules.hidden = true;
       text(runM, "0\u00a0m");
+      text(runKmh, "0");
+      runPace = 0;
+      runV.style.setProperty("--rush", "0");
+      runV.classList.remove("is-flat-out");
       hideOver();
       sayUntil = direct || again ? 0 : now + 1500;
       say(direct || again ? "" : "OK, let's run it back.");
@@ -952,6 +968,12 @@ export function Walk() {
 
         <div className="wk-run" role="group" aria-label="The run" hidden>
           <p className="wk-run-m">0 m</p>
+          <p className="wk-run-v" aria-label="Speed">
+            <span>
+              <b className="wk-run-kmh">0</b> km/h
+            </span>
+            <i aria-hidden="true" />
+          </p>
           <button className="wk-run-stop" type="button" aria-keyshortcuts="Escape">
             Stop
             <kbd className="wk-wide">Esc</kbd>
