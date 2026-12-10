@@ -234,6 +234,8 @@ export function Walk() {
     const startBtn = $<HTMLButtonElement>(".wk-over-start");
     const playBtn = $<HTMLButtonElement>(".wk-playbtn");
     const introWalk = $<HTMLButtonElement>(".wk-introwalk");
+    const phoneGo = $<HTMLButtonElement>(".wk-startbtn");
+    const raceBtn = $<HTMLButtonElement>(".wk-racebtn");
     over.inert = true;
     const plates = Array.from(root.querySelectorAll<HTMLElement>("[data-sign]"));
 
@@ -643,7 +645,8 @@ export function Walk() {
         const fast = kmh > SPEED_LIMIT ? ' class="is-over"' : "";
         const chip = reducedMotion ? "" : `<i${fast}>${kmh}<small> km/h</small></i>`;
         const unit = you === "1" ? "step" : "steps";
-        count.innerHTML = `${chip}<span>You: ${you} ${unit}</span>${mine ? `<span>Me, by Day ${mineDay}: <b>${mine}</b><em class="wk-wide"> steps</em></span>` : ""}`;
+        count.classList.toggle("has-mine", !!mine);
+        count.innerHTML = `${chip}<span>You: ${you} ${unit}</span>${mine ? `<span>Me, <em class="wk-wide">by </em>Day ${mineDay}: <b>${mine}</b><em class="wk-wide"> steps</em></span>` : ""}`;
       }
       text(youEnd, you);
     };
@@ -1003,6 +1006,7 @@ export function Walk() {
     window.addEventListener("resize", layout);
     btn.addEventListener("click", onBtnClick);
     introWalk.addEventListener("click", onIntroWalk);
+    phoneGo.addEventListener("click", onIntroWalk);
     btn.addEventListener("contextmenu", noMenu);
     laneBtn.addEventListener("click", onLane);
     stage.addEventListener("click", onStageClick);
@@ -1011,6 +1015,7 @@ export function Walk() {
     stage.addEventListener("pointerup", onStageUp);
     stage.addEventListener("pointercancel", onStageUp);
     playBtn.addEventListener("click", onPlay);
+    raceBtn.addEventListener("click", onPlay);
     stopBtn.addEventListener("click", onStop);
     againBtn.addEventListener("click", onAgain);
     padBtn.addEventListener("click", onPad);
@@ -1050,6 +1055,7 @@ export function Walk() {
       window.removeEventListener("resize", layout);
       btn.removeEventListener("click", onBtnClick);
       introWalk.removeEventListener("click", onIntroWalk);
+      phoneGo.removeEventListener("click", onIntroWalk);
       btn.removeEventListener("contextmenu", noMenu);
       laneBtn.removeEventListener("click", onLane);
       stopBtns.forEach((b) => b.removeEventListener("click", onRouteStop));
@@ -1060,6 +1066,7 @@ export function Walk() {
       stage.removeEventListener("pointerup", onStageUp);
       stage.removeEventListener("pointercancel", onStageUp);
       playBtn.removeEventListener("click", onPlay);
+      raceBtn.removeEventListener("click", onPlay);
       stopBtn.removeEventListener("click", onStop);
       againBtn.removeEventListener("click", onAgain);
       padBtn.removeEventListener("click", onPad);
@@ -1117,6 +1124,25 @@ export function Walk() {
           <span className="wk-walk-stop">Stop walking</span>
         </button>
 
+        {/* On a phone the intro's way in sits under the thumb, below a smaller intro, so the street stays in view */}
+        <div className="wk-start">
+          <button className="wk-startbtn" type="button">
+            <WalkerIcon />
+            Walk with me
+          </button>
+          <p className="wk-swipe">
+            <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 14V3M3.5 7.5 8 3l4.5 4.5" />
+            </svg>
+            Swipe up to walk yourself
+          </p>
+        </div>
+
+        {/* At the end the walk button has nothing left to do; its place, under the thumb, offers the run */}
+        <button className="wk-racebtn" type="button">
+          Got energy left? Race me →
+        </button>
+
         <nav className="wk-route" aria-label="Parts of the walk">
           <ol>
             {STOPS.map((st, i) => (
@@ -1133,10 +1159,14 @@ export function Walk() {
         <main className="wk-main">
           <section className="wk-intro">
             <h1>I&apos;m Dzaka, a forward deployed engineer in Sydney.</h1>
-            <p>Walk with me to see my work!</p>
+            <p className="wk-lead">Walk with me to see my work!</p>
             <p>
               The site is inspired by my side obsession with daily walks! Currently doing a 15k steps a day challenge for
-              a year, and I&apos;m on day <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} />!
+              a year, and I&apos;m on{" "}
+              <b>
+                day <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} />
+              </b>
+              !
             </p>
             <p className="wk-keys">
               <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -1176,8 +1206,9 @@ export function Walk() {
           >
             <h2>That&apos;s the end of the walk.</h2>
             <p>
-              You took <b className="wk-you-end">0</b> steps to get here. If you want to know more about my work, read my
-              résumé or email me.
+              You took <b className="wk-you-end">0</b> steps to get here. I&apos;ve done{" "}
+              <b>{num.format(runningTotal[syncedDays - 1] ?? 0)}</b> since August!
+              <span className="wk-wide"> If you want to know more about my work, read my résumé or email me.</span>
             </p>
             <p className="wk-email">
               <a href={`mailto:${profile.email}`}>{profile.email}</a>
@@ -1196,7 +1227,8 @@ export function Walk() {
                 GitHub
               </a>
               <a className="wk-btn" href={profile.links.tiktok} target="_blank" rel="noreferrer">
-                Follow the walk
+                <span className="wk-wide">Follow the walk</span>
+                <span className="wk-narrow">TikTok</span>
               </a>
             </div>
           </section>

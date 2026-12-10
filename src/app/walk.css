@@ -765,9 +765,223 @@
   text-decoration-color: var(--sign-2, var(--ink-2));
 }
 @media (prefers-reduced-motion: reduce) {
-  .wk-play {
+  .wk-play,
+  .wk-racebtn {
+    display: none !important;
+  }
+}
+
+/*
+ * The row over the route strip is the thumb's. On the walk it holds the counts and the walk button; before the walk
+ * starts it holds the one way in, and at the end the one way on, each the full width, so the start and the end are
+ * laid out alike: a plate under the top bar, the walker in the middle, a button over the strip.
+ */
+.wk-start {
+  display: none;
+}
+.wk-racebtn {
+  position: absolute;
+  z-index: 6;
+  right: var(--pad);
+  bottom: var(--edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 3.25rem;
+  padding: 0 1.15rem;
+  border: 3px solid var(--ink);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition:
+    opacity 0.15s var(--ease),
+    transform 0.15s var(--ease),
+    visibility 0s 0.15s,
+    background-color 0.14s var(--ease);
+}
+.wk:has(.wk-finale.is-on) .wk-racebtn {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.4s var(--ease) 0.15s,
+    transform 0.5s var(--ease) 0.15s,
+    background-color 0.14s var(--ease);
+}
+.wk-racebtn:hover {
+  background: var(--sign);
+}
+@media (max-width: 40rem) {
+  .wk {
+    --gap: 0.6rem;
+  }
+  /* The plates sit one gap under the top bar, as the bottom row sits one gap over the strip */
+  .wk-intro,
+  .wk-finale {
+    top: calc(var(--top) + var(--gap));
+    padding: calc(1rem + 9px);
+  }
+  .wk-start {
+    position: absolute;
+    z-index: 6;
+    left: var(--pad);
+    right: var(--pad);
+    bottom: var(--stack);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--gap);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(10px);
+    /* Out quickly, as the counts take its place */
+    transition:
+      opacity 0.15s var(--ease),
+      transform 0.15s var(--ease),
+      visibility 0s 0.15s;
+  }
+  .wk.is-intro .wk-start {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition:
+      opacity 0.3s var(--ease),
+      transform 0.3s var(--ease);
+  }
+  /* The hint stands on the path at his feet, its arrow pointing the way he walks; the button is under it */
+  .wk-swipe {
+    order: -1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--white);
+    font-size: 0.9rem;
+    font-weight: 800;
+    text-shadow:
+      2px 0 var(--ink),
+      -2px 0 var(--ink),
+      0 2px var(--ink),
+      0 -2px var(--ink),
+      2px 2px var(--ink),
+      -2px 2px var(--ink),
+      2px -2px var(--ink),
+      -2px -2px var(--ink);
+  }
+  .wk-swipe svg {
+    width: 1rem;
+    height: 1rem;
+    filter: drop-shadow(2px 0 var(--ink)) drop-shadow(-2px 0 var(--ink)) drop-shadow(0 2px var(--ink))
+      drop-shadow(0 -2px var(--ink));
+  }
+  .wk-startbtn,
+  .wk-racebtn {
+    left: var(--pad);
+    bottom: var(--stack);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    width: 100%;
+    height: 3.25rem;
+    border: 3px solid var(--ink);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .wk-racebtn {
+    width: auto;
+  }
+  .wk-startbtn {
+    background: var(--sign);
+    transition:
+      transform 0.14s var(--ease),
+      background-color 0.14s var(--ease);
+  }
+  .wk-startbtn:active,
+  .wk-racebtn:active {
+    transform: scale(0.97);
+  }
+  .wk-startbtn svg {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  /* The intro keeps the line about the walk; asking to walk is the button's job now */
+  .wk-intro .wk-lead,
+  .wk-intro .wk-keys,
+  .wk-intro .wk-go {
     display: none;
   }
+  .wk-intro p {
+    margin-top: 0.6rem;
+    font-size: 0.95rem;
+  }
+  .wk.is-intro .wk-hud {
+    visibility: hidden;
+  }
+  /* At the end the plate already says how far you walked */
+  .wk:has(.wk-finale.is-on) .wk-hud {
+    visibility: hidden;
+  }
+  /* The email and its copy button on one line, out to the plate's edges like the buttons under them */
+  .wk .wk-finale p.wk-email {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    font-size: 0.92rem;
+  }
+  .wk .wk-doors {
+    gap: var(--gap);
+  }
+  /* The résumé the full width, then the three other ways to find me as one row of equal buttons */
+  .wk .wk-doors .wk-btn:not(.wk-btn-solid) {
+    padding: 0 0.5rem;
+    font-size: 0.92rem;
+  }
+  .wk-finale p {
+    text-wrap: pretty;
+  }
+}
+/* A short screen, or a phone with its browser bars showing: the plates draw in so the walker stays in view */
+@media (max-width: 40rem) and (max-height: 720px) {
+  .wk .wk-intro h1 {
+    font-size: 1.4rem;
+  }
+  .wk .wk-finale h2 {
+    font-size: 1.65rem;
+  }
+  .wk .wk-intro p,
+  .wk .wk-finale p {
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+  .wk .wk-finale p.wk-email {
+    margin-top: 0.6rem;
+  }
+  .wk .wk-doors {
+    margin-top: 0.75rem;
+  }
+  .wk .wk-doors .wk-btn {
+    min-height: 2.6rem;
+  }
+  .wk .wk-copy {
+    min-height: 2.4rem;
+  }
+}
+@media (max-width: 40rem) and (prefers-reduced-motion: no-preference) {
+  .wk-swipe svg {
+    animation: wk-nudge 1.4s var(--ease) infinite;
+  }
+}
+.wk.is-flat .wk-racebtn,
+.wk.is-flat .wk-start {
+  display: none;
 }
 /* How far he has got, and the way out */
 .wk-run {
@@ -1098,8 +1312,24 @@ button.wk-btn {
   .wk-where {
     display: none;
   }
+  /* Too narrow for the figures in a row: his speed on the left, his steps and mine stacked beside it */
   .wk-count {
     min-height: 3.25rem;
+    display: grid;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-content: center;
+    gap: 0.15em 0.9em;
+    max-width: calc(100vw - 2 * var(--pad));
+  }
+  .wk-count i {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  /* Beside the walk button there is room for his steps and mine, or his speed, but not all three */
+  .wk:has(.wk-walkbtn:not(:disabled)) .wk-count.has-mine i {
+    display: none;
   }
   .wk-sign {
     --w: 17rem;
@@ -1121,8 +1351,9 @@ button.wk-btn {
   }
   /* The résumé gets a row to itself, the other two share the next */
   .wk-doors .wk-btn {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     justify-content: center;
+    white-space: nowrap;
   }
   .wk-doors .wk-btn-solid {
     flex-basis: 100%;
