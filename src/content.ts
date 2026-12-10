@@ -92,7 +92,7 @@ export const work: Entry[] = [
   {
     title: "Lyra",
     role: "Forward Deployed Engineer",
-    period: "Dec 2024 → now",
+    period: "Dec 2024 to now",
     tags: ["Leadership", "TypeScript", "Python", "Next.js"],
     points: [
       "Lyra places engineers inside fast-moving startups. As a Forward Deployed Engineer I join a client's team, ship in their codebase and own features end to end.",
@@ -103,13 +103,14 @@ export const work: Entry[] = [
   {
     title: "Chakra Labs",
     role: "Software Engineer (contract, via Lyra)",
-    period: "Dec 2024 → now",
+    period: "Dec 2024 to now",
     tags: ["Next.js", "TypeScript", "Python", "Playwright", "AI agents"],
     points: [
-      "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases.",
+      "A research lab building the environments, tasks and benchmarks that AI agents are trained and tested on. 1,300+ commits across nine of their codebases, and 858 pull requests merged plus 191 reviews of teammates' work as of 10 Dec 2026.",
       "Started on their data platform: a SQL workspace with charts, a marketplace for sharing datasets, and database sync, plus a full design refresh.",
       "Built browser extensions and the web apps behind them for collecting AI training data: screen and page recording for contributors, and the review tools that check every submission.",
       "Since late 2025, building high-fidelity clones of everyday apps (email, calendar, chat, CRM, code hosting, social and e-commerce) for agents to practise computer use in, along with hundreds of graded tasks and the reward functions that score them.",
+      "Since Nov 2026, on their newest product: sharing and permissions, safer deploys and its look.",
       "Also writing safety benchmarks that check whether agents can be tricked into risky actions, such as following instructions hidden in the data they read.",
     ],
   },
@@ -118,13 +119,35 @@ export const work: Entry[] = [
 export const projects: Entry[] = [
   {
     title: "This site",
-    period: "Nov 2026",
+    period: "Since Nov 2026",
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
-      "A four-room house you can walk around, rendered with three.js at low resolution with edge outlines and an ordered dither so it reads as pixel art.",
-      "Furniture from Kenney's CC0 Furniture Kit; the car, gym gear and the little guy are hand-built from blocks.",
+      "Two paths you walk up by scrolling, seen from behind me. The white one is my career, with the work on signs either side. The yellow one runs beside it, a step across: my 15,000-steps-a-day challenge, with one bar across the path for each day, as long as that day's steps.",
+      "3D pixel art in three.js: a low-resolution render with outlines and dithering. The walker is built from boxes in code, modelled on me, and my team is the same model in other clothes.",
+      "The first version, a pixel-art house with furniture from Kenney's CC0 Furniture Kit, is still at dzakaathif.com/house.",
     ],
     link: "https://github.com/Dzaka-athif/dzakaathif-website-resume",
+  },
+  {
+    title: "Rent tracker with a WhatsApp bot",
+    period: "Nov 2026",
+    tags: ["Next.js", "TypeScript", "WhatsApp", "Claude"],
+    points: [
+      "Rent tracking for two rental houses: a public status page in Bahasa Indonesia, an admin area, and polite automatic reminders.",
+      "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
+    ],
+  },
+  {
+    title: "Web-novel site",
+    period: "2025 to 2026",
+    tags: ["Next.js", "tRPC", "Prisma"],
+    points: ["A site for hosting and reading novels, built on the T3 stack."],
+  },
+  {
+    title: "Wardrobe maker's website",
+    period: "2025",
+    tags: ["Next.js", "TypeScript"],
+    points: ["A product showcase for a built-in wardrobe company."],
   },
   {
     title: "Walking Engineer",
@@ -132,9 +155,9 @@ export const projects: Entry[] = [
     period: "Since Aug 2026",
     tags: ["TikTok", "Walking"],
     streakSince: "2026-08-18",
-    streakLabel: "days of 15,000+ steps and counting",
-    streakFallback: 79,
-    points: ["Short videos about walking every day: the routes, the step counts and keeping the streak alive."],
+    streakLabel: "days into walking 15,000 steps a day for a year",
+    streakFallback: 115,
+    points: ["Short videos about walking every day: the routes, the step counts and keeping the challenge going."],
     link: "https://www.tiktok.com/@randomlife1804",
   },
 ];
@@ -142,12 +165,11 @@ export const projects: Entry[] = [
 export const personal = {
   about: [
     "I'm a software engineer in Sydney who likes solving real-world problems with code. I mostly work in Next.js and TypeScript, and I enjoy building efficient, scalable things with good people.",
-    "TODO: anything else you'd like people to know (where you're from, what you're into).",
   ],
   education: {
     school: "University of Sydney",
     degree: "Bachelor of Advanced Computing (Honours), Software Development and Computer Science",
-    period: "Feb 2021 → Nov 2024",
+    period: "Feb 2021 to Nov 2024",
     notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
     thesis:
       "Honours thesis: recognising a car's make and model at night from its taillight outline. A lightweight classical-ML approach (KNN, SVM) that matched ResNet50 and VGG16 accuracy at a fraction of the compute.",
@@ -161,10 +183,10 @@ export const hobbies: Entry[] = [
     period: "Every day since 18 Aug 2026",
     tags: ["15k steps a day"],
     streakSince: "2026-08-18",
-    streakLabel: "days in a row of 15,000+ steps",
-    streakFallback: 79,
+    streakLabel: "days into the 15k-a-day challenge",
+    streakFallback: 115,
     points: [
-      "At least 15,000 steps every single day.",
+      "Aiming for 15,000 steps a day for a year. Four short days so far, each made up the day before or after.",
       "I post the walks on TikTok as Walking Engineer.",
     ],
     link: "https://www.tiktok.com/@randomlife1804",

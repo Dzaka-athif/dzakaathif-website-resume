@@ -32,3 +32,13 @@ export function WalkStreak({ since, fallback }: { since: string; fallback: numbe
   );
   return <>{days ?? fallback}</>;
 }
+
+/** Days still to go out of `total`, counted the same way. Never below zero. */
+export function DaysLeft({ since, total, fallback }: { since: string; total: number; fallback: number }) {
+  const days = useSyncExternalStore(
+    subscribe,
+    () => daysInclusive(since),
+    () => null,
+  );
+  return <>{days === null ? fallback : Math.max(0, total - days)}</>;
+}

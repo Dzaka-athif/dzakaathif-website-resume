@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-/** Full-screen overlay over the home page (the house keeps running behind it). Closing goes back to "/". */
+/** A panel over the page it was opened from: the walk stays in view behind it and keeps its place. Closing goes back. */
 export function ResumeOverlay({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -29,16 +29,19 @@ export function ResumeOverlay({ children }: { children: React.ReactNode }) {
       role="dialog"
       aria-modal="true"
       aria-label="Résumé"
-      className="fixed inset-0 z-[60] overflow-y-auto bg-night/90 outline-none backdrop-blur-[4px] animate-[overlay-in_250ms_ease-out]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) router.back();
+      }}
+      className="resume-scrim fixed inset-0 z-[60] overflow-y-auto outline-none animate-[overlay-in_250ms_ease-out]"
     >
-      <button
-        onClick={() => router.back()}
-        aria-label="Close"
-        className="pixel-btn fixed right-4 top-4 z-10 bg-ink px-3 py-2 font-pixel text-[10px] text-night"
-      >
-        ✕
-      </button>
-      {children}
+      <div className="resume-sheet">
+        <div className="pointer-events-none sticky top-0 z-10 flex justify-end p-3">
+          <button onClick={() => router.back()} className="plate-btn pointer-events-auto">
+            Close
+          </button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -46,8 +49,8 @@ export function ResumeOverlay({ children }: { children: React.ReactNode }) {
 export function BackToHouse() {
   const router = useRouter();
   return (
-    <button onClick={() => router.back()} className="underline decoration-2 underline-offset-4 hover:text-ink">
-      ← back to the house
+    <button onClick={() => router.back()} className="underline decoration-2 underline-offset-4 hover:decoration-sign">
+      Back
     </button>
   );
 }
