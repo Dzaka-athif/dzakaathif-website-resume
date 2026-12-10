@@ -299,11 +299,15 @@ export function Walk() {
       return t * t * (3 - 2 * t);
     };
 
+    const tallest = CSS.supports("height", "100lvh") ? "100lvh" : "100vh";
     const layout = () => {
       vw = stage.clientWidth;
       narrow = vw < 640;
       scene?.resize(vw, stage.clientHeight);
-      root.style.height = `calc(100svh + ${Math.ceil(end / M_PER_PX)}px)`;
+      // The page is the tallest the screen gets plus the walk, so the end of the walk fits in the scroll however
+      // much of it a phone's own bars take. Measured against the small screen, the bars going away when a fast
+      // scroll hides them would cut the end of the page, pull it back up under him and turn him round short of the pad
+      root.style.height = `calc(${tallest} + ${Math.ceil(end / M_PER_PX)}px)`;
     };
 
     // The words on each billboard are painted onto its face in the scene, in the page's own lettering.
@@ -361,7 +365,10 @@ export function Walk() {
         const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : hold > 0 ? WALK_SPEED + (slow - WALK_SPEED) * read.w : WALK_SPEED;
         pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
         window.scrollTo(0, pos);
-      } else if (game === "off") pos = window.scrollY;
+      } else if (game === "off") {
+        // A phone's bounce past the end of the page is not a step back
+        pos = Math.min(max, window.scrollY);
+      }
       // Down on the walk, he stays where he fell until he is up again; then he walks on to wherever he has been sent
       const floored = now >= floorAt;
       if (game === "off" && floored && now > floorAt + (FALL.down + FALL.still + FALL.up) * 1000) {

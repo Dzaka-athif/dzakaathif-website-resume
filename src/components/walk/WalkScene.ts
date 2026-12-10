@@ -156,6 +156,8 @@ export class WalkScene {
   private back = 0;
   private backTo = 0;
   private movedAt = 0;
+  /** How far he has gone against the way he faces since he last went with it. */
+  private turning = 0;
   private phase: number | null = null;
   private lastX = 0;
   private halfView = 1;
@@ -1973,10 +1975,19 @@ export class WalkScene {
     // Going back down the street he turns round and walks that way, rather than walking backwards.
     // Standing still for a moment, he turns to face up the street again.
     const dx = this.phase === null ? 0 : x - this.lastX;
+    // He turns only once he has really gone the other way, not for a flicker of the scroll
     if (Math.abs(dx) > 0.003) {
-      this.backTo = dx < 0 ? 1 : 0;
+      const way = dx < 0 ? 1 : 0;
+      if (way === this.backTo) this.turning = 0;
+      else if ((this.turning += Math.abs(dx)) > 0.4) {
+        this.backTo = way;
+        this.turning = 0;
+      }
       this.movedAt = now;
-    } else if (now - this.movedAt > 900) this.backTo = 0;
+    } else if (now - this.movedAt > 900) {
+      this.backTo = 0;
+      this.turning = 0;
+    }
     this.back += (this.backTo - this.back) * Math.min(1, f.dt * 9);
     const facing = this.back > 0.5 ? -1 : 1;
     this.phase =
