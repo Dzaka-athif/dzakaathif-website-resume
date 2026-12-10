@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { profile } from "@/content";
 import { ResumeContent } from "@/components/ResumeContent";
+import { PrintButton } from "@/components/PrintButton";
 
 export const metadata: Metadata = {
   title: `Résumé · ${profile.name}`,
@@ -13,9 +14,12 @@ export const metadata: Metadata = {
 export default function ResumePage() {
   return (
     <div className="min-h-dvh">
-      <Link href="/" className="plate-btn fixed right-4 top-4 z-10">
-        Take the walk
-      </Link>
+      <div className="no-print fixed right-4 top-4 z-10 flex gap-2">
+        <PrintButton />
+        <Link href="/" className="plate-btn">
+          Take the walk
+        </Link>
+      </div>
       <main>
         <ResumeContent
           footer={

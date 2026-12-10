@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { matte, type Matte } from "./toon";
 import { placed } from "./models";
 import { sculpt } from "./voxels";
 
@@ -10,7 +11,7 @@ export const LANDMARKS = ["Sydney Harbour Bridge", "Sydney Opera House", "Bondi 
 
 type Opts = { half: number; z0: number; far: number; voxMat: THREE.Material };
 
-const lam = (color: number) => new THREE.MeshLambertMaterial({ color });
+const lam = (color: number) => matte(color);
 const HARBOUR = 0x3d78a8;
 const SANDSTONE = 0xcdb892;
 
@@ -123,7 +124,7 @@ function operaHouse(o: Opts) {
   // looks here at night; by day it keeps its shape in plain bright colours, so the street's sun lights it like
   // everything else
   const DAY: Record<string, number> = { FINS: 0xfdfcf8, STONE: 0xe8dac6, GLASS: 0x4a4540, BRONZE: 0x9a7a58, LIGHTPOLE: 0x3a3d44, LIGHT: 0xfff4dc, material: 0xdcd3c6 };
-  const parts: { mesh: THREE.Mesh; day: THREE.Material; night: THREE.MeshLambertMaterial }[] = [];
+  const parts: { mesh: THREE.Mesh; day: THREE.Material; night: Matte }[] = [];
   // Warm light thrown out of the foyers onto the forecourt and the water
   const glow = [-6, 9].map((x) => {
     const l = new THREE.PointLight(0xffc77a, 0, 26, 1.5);
@@ -146,7 +147,7 @@ function operaHouse(o: Opts) {
     const days = new Map<THREE.Material, THREE.Material>();
     model.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const night = o.material as THREE.MeshLambertMaterial;
+      const night = o.material as Matte;
       let day = days.get(night);
       if (!day) {
         day = lam(DAY[night.name] ?? 0xeeeae2);

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { profile } from "@/content";
 import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
-import { SPEED_LIMIT, DAY_GAP, FORK, READ, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
+import { BLOCKS, blockStart, SPEED_LIMIT, DAY_GAP, FORK, READ, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
 import { FALL, PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
@@ -17,6 +17,9 @@ const CALM_SPEED = 5; // metres a second, the whole way, when the visitor has as
 /** Day count shown before the browser works out today's (the page is pre-rendered). */
 const FALLBACK_DAY = 115;
 /** Up walks up the path. Scrolling down still walks forward, as on any page. */
+/** The stops on the route strip: the blocks of the street, the challenge path and the pad. */
+const STOPS = [...BLOCKS.map((b) => ({ id: b.id as string, name: b.name })), { id: "walk", name: "15k walk" }, { id: "pad", name: "Pad" }];
+
 const FORWARD = ["ArrowUp", "KeyW"];
 const BACK = ["ArrowDown", "KeyS"];
 /** Right steps across to the yellow challenge path, once it is there; left steps back to the career road. */
@@ -108,6 +111,7 @@ function SignPlate({ sign }: { sign: Sign }) {
   return (
     <li
       data-sign
+      tabIndex={0}
       className={`wk-sign wk-sign-${sign.kind}${sign.wide ? " wk-sign-wide" : ""}`}
     >
       <article className="wk-plate">
@@ -177,6 +181,14 @@ export function Walk() {
     sound.current ??= new WalkSound();
     setSoundOn(sound.current.toggle());
   };
+  // The email at the end of the walk, copied for those who would rather paste it than open their mail
+  const [copied, setCopied] = useState(false);
+  const copyEmail = () => {
+    void navigator.clipboard?.writeText(profile.email).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    });
+  };
 
   useEffect(() => {
     onHome.current = pathname === "/";
@@ -197,10 +209,12 @@ export function Walk() {
     const intro = $(".wk-intro");
     const finale = $(".wk-finale");
     const where = $(".wk-where");
+    const link = $<HTMLAnchorElement>(".wk-link");
     const count = $(".wk-count");
     const youEnd = $(".wk-you-end");
     const btn = $<HTMLButtonElement>(".wk-walkbtn");
     const laneBtn = $<HTMLButtonElement>(".wk-lanebtn");
+    const stopEls = Array.from(root.querySelectorAll<HTMLElement>(".wk-route li"));
     const sayEl = $(".wk-say");
     const say = (words: string) => {
       if (sayEl.textContent !== words) sayEl.textContent = words;
@@ -219,6 +233,7 @@ export function Walk() {
     const padBtn = $<HTMLButtonElement>(".wk-over-pad");
     const startBtn = $<HTMLButtonElement>(".wk-over-start");
     const playBtn = $<HTMLButtonElement>(".wk-playbtn");
+    const introWalk = $<HTMLButtonElement>(".wk-introwalk");
     over.inert = true;
     const plates = Array.from(root.querySelectorAll<HTMLElement>("[data-sign]"));
 
@@ -240,6 +255,14 @@ export function Walk() {
       if (auto === on) return;
       auto = on;
       btn.setAttribute("aria-pressed", String(on));
+      // The board in front of him when he sets off has had its reading already: he walks on past it
+      if (on && read.w > 0.5) waited = read.at;
+    };
+    /** Walking on his own and waiting at a board: on to the next one now. */
+    const skipWait = () => {
+      if (!auto || performance.now() >= waitUntil) return false;
+      waitUntil = 0;
+      return true;
     };
     let shift = false;
     let lane: 0 | 1 = 0; // the path he has been asked to walk: 0 the career road, 1 the challenge path
@@ -293,6 +316,14 @@ export function Walk() {
     let lastStep = 0;
     let lastFlash = -1e9;
     let read = { w: 0, at: -1 };
+    // A stop picked on the route strip: he runs there, and steps onto the yellow path if that was the stop
+    let travel: { px: number; v: number; lane: 0 | 1 } | null = null;
+    let laneDue: 0 | 1 | null = null;
+    let stopShown = "";
+    // Walking on his own he stops at each board for long enough to read it
+    let waited = -1;
+    let waitFrom = 0;
+    let waitUntil = 0;
     let pos = window.scrollY;
     let x = 0;
     let walk = 0;
@@ -323,10 +354,20 @@ export function Walk() {
       sans: getComputedStyle(plates[0].querySelector("h2")!).fontFamily,
       mono: getComputedStyle(plates[0].querySelector(".wk-when")!).fontFamily,
     };
+    // A board with a real picture of the work shows it once it has loaded, and its pixel-art one until then
+    const images = new Map<string, HTMLImageElement>();
     const paint = () =>
       signs.forEach((s, i) => {
-        if (!plates[i].hidden) scene?.setBoardFace(i, drawPlate(s, fonts), PLATE_W);
+        if (!plates[i].hidden) scene?.setBoardFace(i, drawPlate(s, fonts, images), PLATE_W);
       });
+    for (const path of new Set(signs.flatMap((s) => (s.image ? [s.image] : [])))) {
+      const img = new Image();
+      img.onload = () => {
+        images.set(path, img);
+        paint();
+      };
+      img.src = path;
+    }
 
     const text = (el: HTMLElement, value: string) => {
       if (el.textContent !== value) el.textContent = value;
@@ -367,10 +408,30 @@ export function Walk() {
         track.extend(bonus + 150);
         const waiting = ready && bonus >= RUN.start && now > sayUntil;
         if (rules.hidden === waiting) rules.hidden = !waiting;
+      } else if (travel && onHome.current) {
+        // Off to a stop on the route strip, at a run, there in a couple of seconds at most
+        const step = (travel.v * dt) / M_PER_PX;
+        const d = travel.px - pos;
+        if (Math.abs(d) <= step) {
+          pos = travel.px;
+          laneDue = travel.lane;
+          travel = null;
+        } else pos += Math.sign(d) * step;
+        window.scrollTo(0, pos);
       } else if (going && onHome.current) {
+        // Walking on his own he waits at each board for long enough to read it, then walks on
+        if (read.w < 0.05) waited = -1;
+        else if (auto && read.w > 0.9 && read.at !== waited && signs[read.at]) {
+          const words = `${signs[read.at].title} ${signs[read.at].body}`.split(/\s+/).length;
+          waited = read.at;
+          waitFrom = now;
+          // About as long as it takes to read it aloud, however long that is
+          waitUntil = now + 1000 * Math.max(2.5, words * 0.26);
+        }
+        const waiting = auto && now < waitUntil;
         // Walking forward he eases off a little at each billboard on his path, while the street slows right down
         // With reduced motion there is no run and no change of pace: one gentle speed the whole way
-        const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : going > 0 ? WALK_SPEED * (1 - READ.slow * read.w) : WALK_SPEED;
+        const pace = waiting ? 0 : reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : going > 0 ? WALK_SPEED * (1 - READ.slow * read.w) : WALK_SPEED;
         pos = Math.min(max, Math.max(0, pos + (going * pace * dt) / M_PER_PX));
         window.scrollTo(0, pos);
       } else if (game === "off") {
@@ -480,13 +541,37 @@ export function Walk() {
         hopDir,
         hopFor,
       });
-      sound.current?.slow(scene.slowness);
 
       // The headline is gone within the first few strides, and the first sign takes its place
       const introShow = Math.max(0, Math.min(1, 1 - (x - 0.5) / 1.3));
       intro.style.opacity = introShow.toFixed(3);
       intro.style.transform = `translate3d(0, ${((introShow - 1) * 18).toFixed(1)}px, 0)`;
       intro.style.visibility = introShow < 0.02 ? "hidden" : "";
+      // While the intro is up its own button is the one to press; the corner one takes over once it has gone
+      root.classList.toggle("is-intro", introShow > 0.5);
+
+      const wait = auto && now < waitUntil ? (now - waitFrom) / (waitUntil - waitFrom) : 0;
+      btn.style.setProperty("--wait", wait.toFixed(3));
+
+      // The route strip: which stop he is at, and the ones behind him filled in
+      if (laneDue !== null && x > FORK.from + 1) {
+        lane = laneDue;
+        laneDue = null;
+      }
+      const stopAt =
+        game !== "off" || x >= end - 6
+          ? "pad"
+          : onYellow && x > FORK.from + 1
+            ? "walk"
+            : [...BLOCKS].reverse().find((b) => x >= blockStart(b.id) - 7)?.id ?? "uni";
+      if (stopAt !== stopShown) {
+        stopShown = stopAt;
+        const here = STOPS.findIndex((st) => st.id === stopAt);
+        stopEls.forEach((li, i) => {
+          li.dataset.state = i < here ? "done" : i === here ? "here" : "ahead";
+          li.querySelector("button")?.setAttribute("aria-current", i === here ? "step" : "false");
+        });
+      }
 
       if (laneBtn.hidden === canCross) laneBtn.hidden = !canCross;
       if (laneBtn.dataset.lane !== String(lane)) {
@@ -494,6 +579,8 @@ export function Walk() {
         text(laneBtn, lane ? "← Back to the career road" : "Walk the yellow path →");
       }
       finale.classList.toggle("is-on", atEnd);
+      // At the pad there is nowhere left to walk him to
+      if (btn.disabled !== atEnd) btn.disabled = atEnd;
 
       // Sound, when it is on: a footfall for each step he takes on the ground, and the camera's shutter
       const stepNo = Math.floor(x / STEP);
@@ -534,11 +621,18 @@ export function Walk() {
         mineDay = Math.min(d, syncedDays);
         mine = num.format(runningTotal[mineDay - 1]);
       } else if (x > 2.4) {
-        // On the career road: the sign he is walking up to
-        const next = signs.find((s) => s.lane === 0 && s.x + 0.3 > x);
-        line = next?.readout ?? `${dateOf(today, narrow)} · Today`;
+        // On the career road: the board he is reading, or else the next one on his road
+        const reading = read.w > 0.05 ? signs[read.at] : undefined;
+        const next = reading?.readout ? reading : signs.find((s) => s.lane === 0 && s.readout && s.x + 0.3 > x);
+        // Until he is into the next sign's block, the readout names the block he is walking through
+        const here = [...BLOCKS].reverse().find((b) => x >= blockStart(b.id) - 7);
+        line = next && here && next.block !== here.id ? here.name : (next?.readout ?? `${dateOf(today, narrow)} · Today`);
       }
       text(where, line);
+      // A board with somewhere to see the work itself offers the link while it is read
+      const linkTo = read.w > 0.5 ? signs[read.at]?.href : undefined;
+      if (link.hidden === !!linkTo) link.hidden = !linkTo;
+      if (linkTo && link.getAttribute("href") !== linkTo) link.setAttribute("href", linkTo);
       // His speed, in the units the street's signs use
       const kmh = reducedMotion ? 0 : Math.round(speed * 3.6) * (speed > 0.6 ? 1 : 0);
       const key = `${you}|${mine}|${mineDay}|${kmh}`;
@@ -795,7 +889,10 @@ export function Walk() {
         e.preventDefault();
         return;
       }
-      if (FORWARD.includes(e.code) || BACK.includes(e.code)) setAuto(false);
+      if (FORWARD.includes(e.code) || BACK.includes(e.code)) {
+        setAuto(false);
+        travel = null;
+      }
       if (FORWARD.includes(e.code)) {
         e.preventDefault();
         // Each fresh press at the pad asks again, for those who tap the key rather than hold it
@@ -806,6 +903,8 @@ export function Walk() {
         hold = 1;
       } else if (BACK.includes(e.code)) {
         hold = -1;
+        e.preventDefault();
+      } else if (ACROSS.includes(e.code) && !e.repeat && skipWait()) {
         e.preventDefault();
       } else if (ACROSS.includes(e.code) || HOME.includes(e.code)) {
         sideways(ACROSS.includes(e.code) ? 1 : -1, !e.repeat);
@@ -822,7 +921,10 @@ export function Walk() {
     // At the end of the page the wheel has nothing left to scroll: there it asks for the run. On the run it does nothing
     const onWheel = (e: WheelEvent) => {
       if (!onHome.current) return;
-      if (e.deltaY) setAuto(false);
+      if (e.deltaY) {
+        setAuto(false);
+        travel = null;
+      }
       if (game !== "off") {
         e.preventDefault();
         return;
@@ -852,29 +954,55 @@ export function Walk() {
     const release = () => {
       hold = 0;
     };
-    const onPointerDown = (e: PointerEvent) => {
+    // A click, so it answers a screen reader's activation and the keyboard as well as a pointer
+    const onBtnClick = (e: MouseEvent) => {
       shift = e.shiftKey;
       setAuto(!auto);
     };
-    const onBtnKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Enter" || e.code === "Space") {
-        if (!e.repeat) setAuto(!auto);
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
+    const onIntroWalk = () => setAuto(true);
     const onStageClick = (e: MouseEvent) => {
-      if (game === "off" && !isControl(e.target) && performance.now() - swipedAt > 400) jump();
+      if (game !== "off" || isControl(e.target) || performance.now() - swipedAt <= 400) return;
+      // Waiting at a board, a tap goes on to the next one; otherwise it jumps
+      if (!skipWait()) jump();
     };
     const noMenu = (e: Event) => e.preventDefault();
+    // A stop on the route strip: run there. Each block is reached just short of its corner, so its street sign is
+    // ahead of him; the 15k walk puts him on the yellow path
+    const onRouteStop = (e: MouseEvent) => {
+      const id = (e.currentTarget as HTMLElement).dataset.stop;
+      if (!id || game !== "off" || !onHome.current) return;
+      // The 15k walk stops him in front of the board that explains it; walking on from there takes the yellow path
+      const to = id === "pad" ? end : id === "walk" ? FORK.from - 5.5 : Math.max(0, blockStart(id as (typeof BLOCKS)[number]["id"]) - 6);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const px = Math.min(max, to / M_PER_PX);
+      const metres = Math.abs(px - pos) * M_PER_PX;
+      setAuto(false);
+      hold = 0;
+      if (id !== "walk") lane = 0;
+      travel = { px, v: Math.max(RUN_SPEED, metres / 2.2), lane: id === "walk" ? 1 : 0 };
+    };
+    // Tabbing to a board's words walks him to the board, so the board on screen is where the focus is
+    const onPlateFocus = (e: FocusEvent) => {
+      const i = plates.indexOf(e.currentTarget as HTMLElement);
+      const s = signs[i];
+      if (!s || game !== "off" || !onHome.current) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const px = Math.min(max, Math.max(0, (s.x - 7) / M_PER_PX));
+      setAuto(false);
+      hold = 0;
+      travel = { px, v: Math.max(RUN_SPEED, (Math.abs(px - pos) * M_PER_PX) / 1.4), lane: s.lane ? 1 : 0 };
+    };
+    plates.forEach((el) => el.addEventListener("focus", onPlateFocus));
+    const stopBtns = stopEls.map((li) => li.querySelector("button")!);
+    stopBtns.forEach((b) => b.addEventListener("click", onRouteStop));
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("blur", release);
     window.addEventListener("resize", layout);
-    btn.addEventListener("pointerdown", onPointerDown);
-    btn.addEventListener("keydown", onBtnKeyDown);
+    btn.addEventListener("click", onBtnClick);
+    introWalk.addEventListener("click", onIntroWalk);
     btn.addEventListener("contextmenu", noMenu);
     laneBtn.addEventListener("click", onLane);
     stage.addEventListener("click", onStageClick);
@@ -920,10 +1048,12 @@ export function Walk() {
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("blur", release);
       window.removeEventListener("resize", layout);
-      btn.removeEventListener("pointerdown", onPointerDown);
-      btn.removeEventListener("keydown", onBtnKeyDown);
+      btn.removeEventListener("click", onBtnClick);
+      introWalk.removeEventListener("click", onIntroWalk);
       btn.removeEventListener("contextmenu", noMenu);
       laneBtn.removeEventListener("click", onLane);
+      stopBtns.forEach((b) => b.removeEventListener("click", onRouteStop));
+      plates.forEach((el) => el.removeEventListener("focus", onPlateFocus));
       stage.removeEventListener("click", onStageClick);
       stage.removeEventListener("pointerdown", onStageDown);
       stage.removeEventListener("pointermove", onStageMove);
@@ -969,10 +1099,36 @@ export function Walk() {
               <span className="wk-wide">Sound {soundOn ? "on" : "off"}</span>
             </button>
             <Link href="/resume" scroll={false}>
-              Skip the walk: résumé
+              <span className="wk-wide">Skip the walk: </span>
+              <span className="wk-cap">résumé</span>
             </Link>
           </nav>
         </header>
+
+        {/* The walk's own controls come first in the tab order, straight after the links */}
+        <p className="wk-say" aria-live="polite" hidden />
+        <button className="wk-lanebtn" type="button" hidden>
+          Walk the yellow path →
+        </button>
+
+        <button className="wk-walkbtn" type="button" aria-pressed="false">
+          <WalkerIcon />
+          <span className="wk-walk-go">Walk for me</span>
+          <span className="wk-walk-stop">Stop walking</span>
+        </button>
+
+        <nav className="wk-route" aria-label="Parts of the walk">
+          <ol>
+            {STOPS.map((st, i) => (
+              <li key={st.id} data-stop={st.id} data-state={i === 0 ? "here" : "ahead"}>
+                <button type="button" data-stop={st.id} aria-current={i === 0 ? "step" : "false"}>
+                  <i aria-hidden />
+                  <span>{st.name}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
 
         <main className="wk-main">
           <section className="wk-intro">
@@ -991,10 +1147,17 @@ export function Walk() {
               </span>
               <span className="wk-narrow">Swipe up to walk, sideways to change path. Tap to jump.</span>
             </p>
-            <p className="wk-play">
-              <button className="wk-playbtn" type="button">
-                Skip to the running game
+            <p className="wk-go">
+              <button className="wk-btn wk-btn-solid wk-introwalk" type="button">
+                <WalkerIcon />
+                Walk for me
               </button>
+              <span className="wk-play">
+                or{" "}
+                <button className="wk-playbtn" type="button">
+                  skip to the running game
+                </button>
+              </span>
             </p>
           </section>
 
@@ -1016,12 +1179,21 @@ export function Walk() {
               You took <b className="wk-you-end">0</b> steps to get here. If you want to know more about my work, read my
               résumé or email me.
             </p>
+            <p className="wk-email">
+              <a href={`mailto:${profile.email}`}>{profile.email}</a>
+              <button className="wk-copy" type="button" onClick={copyEmail} aria-live="polite">
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </p>
             <div className="wk-doors">
               <Link className="wk-btn wk-btn-solid" href="/resume" scroll={false}>
                 Read the résumé
               </Link>
-              <a className="wk-btn" href={`mailto:${profile.email}`}>
-                Say hello
+              <a className="wk-btn" href={profile.links.linkedin} target="_blank" rel="noreferrer">
+                LinkedIn
+              </a>
+              <a className="wk-btn" href={profile.links.github} target="_blank" rel="noreferrer">
+                GitHub
               </a>
               <a className="wk-btn" href={profile.links.tiktok} target="_blank" rel="noreferrer">
                 Follow the walk
@@ -1060,11 +1232,15 @@ export function Walk() {
               <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
                 CC BY 4.0
               </a>
-              . The cars and cones are from{" "}
+              . The buildings, trees, cars and cones are from{" "}
               <a href="https://kenney.nl" target="_blank" rel="noreferrer">
                 Kenney
+              </a>{" "}
+              and{" "}
+              <a href="https://kaylousberg.com" target="_blank" rel="noreferrer">
+                KayKit
               </a>
-              .
+              , free under CC0.
             </p>
           </section>
         </main>
@@ -1123,19 +1299,11 @@ export function Walk() {
           </p>
         </div>
 
-        <p className="wk-say" aria-live="polite" hidden />
-        <button className="wk-lanebtn" type="button" hidden>
-          Walk the yellow path →
-        </button>
-
-        <button className="wk-walkbtn" type="button" aria-pressed="false">
-          <WalkerIcon />
-          <span className="wk-walk-go">Walk for me</span>
-          <span className="wk-walk-stop">Stop walking</span>
-        </button>
-
         <div className="wk-hud">
           <span className="wk-where">Scroll to walk</span>
+          <a className="wk-link" href="#" target="_blank" rel="noreferrer" hidden>
+            See it ↗
+          </a>
           <span className="wk-count" />
         </div>
       </div>

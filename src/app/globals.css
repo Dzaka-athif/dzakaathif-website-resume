@@ -90,6 +90,54 @@ body {
   padding-top: 0.25rem;
   padding-bottom: 3rem;
 }
+/* Readable lines: the entries' text stops short of the full column */
+.resume-doc p {
+  max-width: 68ch;
+}
+
+/* Printed or saved as a PDF: black on white, no buttons, entries kept whole across pages */
+@media print {
+  @page {
+    margin: 14mm 16mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .no-print,
+  .plate-btn {
+    display: none !important;
+  }
+  .resume-doc {
+    max-width: none;
+    padding: 0 !important;
+    font-size: 10.5pt;
+  }
+  .resume-doc h1 {
+    font-size: 24pt;
+  }
+  .resume-doc section {
+    margin-top: 1.4rem !important;
+  }
+  .resume-doc .pixel-box {
+    break-inside: avoid;
+  }
+  .resume-doc a {
+    color: #000 !important;
+    text-decoration: none !important;
+  }
+  /* Links print with where they go, as a printout cannot be clicked */
+  .resume-doc header a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-weight: 400;
+    font-size: 9pt;
+  }
+  .resume-doc > footer {
+    display: none;
+  }
+}
+
 @media (min-width: 48rem) {
   .resume-scrim {
     /* Clear of the top bar, so the plate hangs in the street and not across the bar */

@@ -103,6 +103,18 @@ export class Figure {
     this.commit();
   }
 
+  /** Wave with the right hand over his head: t in seconds, w how far into the wave he is (0 to 1). */
+  wave(t: number, w: number) {
+    if (w <= 0.001) return;
+    const [ra] = this.arms;
+    // The arm swings up and out to his right; the forearm sways from the elbow
+    this.waveQ.setFromEuler(this.euler.set(-2.55, 0, 0.25));
+    ra.shoulder.quaternion.slerp(this.waveQ, w);
+    this.waveQ.setFromEuler(this.euler.set(Math.sin(t * 9) * 0.55, 0, 0));
+    ra.elbow.quaternion.slerp(this.waveQ, w);
+  }
+  private waveQ = new THREE.Quaternion();
+
   /** Turn the head: yaw to his left (positive) or right, and pitch up. */
   look(yaw: number, up = 0) {
     this.gaze.setFromEuler(this.euler.set(0, yaw, up));

@@ -18,7 +18,7 @@ function EntryCard({ entry }: { entry: Entry }) {
   return (
     <article className="pixel-box bg-night-2/80 p-4 font-read">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h4 className="text-[17px] font-semibold leading-snug text-ink">
+        <h3 className="text-[17px] font-semibold leading-snug text-ink">
           {entry.link ? (
             <a href={entry.link} target="_blank" rel="noreferrer" className="underline decoration-2 underline-offset-4">
               {entry.title}
@@ -26,7 +26,7 @@ function EntryCard({ entry }: { entry: Entry }) {
           ) : (
             entry.title
           )}
-        </h4>
+        </h3>
         <span className="text-[13px] text-ink-dim">{entry.period}</span>
       </header>
       {entry.role && <p className="mt-0.5 text-[15px] font-medium text-gold">{entry.role}</p>}
@@ -88,14 +88,14 @@ export function SectionContent({ id }: { id: SectionId }) {
             ))}
           </div>
           <div className="pixel-box bg-night-2/80 p-4 font-read">
-            <h4 className="text-[17px] font-semibold leading-snug">{personal.education.school}</h4>
+            <h3 className="text-[17px] font-semibold leading-snug">{personal.education.school}</h3>
             <p className="mt-0.5 text-[15px] font-medium text-gold">{personal.education.degree}</p>
             <p className="text-[13px] text-ink-dim">{personal.education.period}</p>
             <p className="mt-2 text-[15px] leading-relaxed text-ink/90">{personal.education.thesis}</p>
             <Tags tags={personal.education.notes} />
           </div>
           <div className="pixel-box bg-night-2/80 p-4 font-read">
-            <h4 className="text-[17px] font-semibold">Skills</h4>
+            <h3 className="text-[17px] font-semibold">Skills</h3>
             <Tags tags={personal.skills} />
           </div>
         </div>

@@ -2,8 +2,10 @@
 
 .wk {
   --pad: clamp(1rem, 3.5vw, 3rem);
-  --hud: 3.5rem;
-  --top: 3.25rem;
+  /* The street fills the screen: the name, links and controls float over it as plates, with no bars */
+  --edge: clamp(0.75rem, 2vw, 1.25rem);
+  --hud: 0rem;
+  --top: calc(var(--edge) + 2.75rem);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --mono: var(--font-overpass-mono), ui-monospace, monospace;
   /* one pixel of the street's render, so the plates' stepped corners sit on the same grid */
@@ -74,32 +76,50 @@
 
 .wk-bar {
   position: absolute;
-  inset: 0 0 auto 0;
+  inset: var(--edge) var(--pad) auto;
   z-index: 6;
-  height: var(--top);
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 1rem;
-  padding: 0 var(--pad);
-  background: var(--ink);
-  color: var(--white);
+  pointer-events: none;
 }
-.wk-bar :focus-visible {
-  outline-color: var(--sign);
+.wk-me,
+.wk-bar nav {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  height: 2.75rem;
+  padding: 0 0.95rem;
+  border: 3px solid var(--ink);
+  background: var(--white);
+  color: var(--ink);
 }
 .wk-me {
   font-weight: 800;
   text-decoration: none;
 }
+.wk-me,
+.wk-bar nav a {
+  white-space: nowrap;
+}
+/* On a phone the résumé link is one word, so the bar stays on one line */
+@media (max-width: 40rem) {
+  .wk-bar nav .wk-cap {
+    display: inline-block;
+  }
+  .wk-bar nav .wk-cap::first-letter {
+    text-transform: uppercase;
+  }
+}
 .wk-bar nav {
-  display: flex;
-  gap: 1.4rem;
+  gap: 1.15rem;
+  padding: 0 0.4rem 0 0.95rem;
   font-weight: 600;
   font-size: 0.95rem;
 }
 .wk-bar nav a {
-  text-decoration-color: color-mix(in oklab, var(--white) 45%, transparent);
+  text-decoration-color: color-mix(in oklab, var(--ink) 30%, transparent);
   transition: text-decoration-color 0.18s var(--ease);
 }
 .wk-sound {
@@ -108,16 +128,18 @@
   gap: 0.4rem;
   min-height: 2rem;
   padding: 0 0.5rem;
-  border: 2px solid color-mix(in oklab, var(--white) 45%, transparent);
+  border: 2px solid var(--ink);
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.18s var(--ease);
+  transition: background-color 0.18s var(--ease);
 }
-.wk-sound:hover,
+.wk-sound:hover {
+  background: var(--concrete, #e9edef);
+}
 .wk-sound[aria-pressed="true"] {
-  border-color: var(--sign);
+  background: var(--sign);
 }
 .wk-sound svg {
   width: 1rem;
@@ -127,7 +149,7 @@
   align-items: center;
 }
 .wk-bar nav a:hover {
-  text-decoration-color: var(--sign);
+  text-decoration-color: var(--ink);
 }
 
 .wk-main {
@@ -229,6 +251,7 @@
 }
 .wk-plate h2 {
   margin: 0;
+  text-wrap: balance;
   font-weight: 900;
   font-size: 1.25rem;
   line-height: 1.15;
@@ -442,7 +465,9 @@
   position: absolute;
   z-index: 6;
   right: var(--pad);
-  bottom: calc(var(--hud) + 1rem);
+  bottom: var(--edge);
+  min-width: 11rem;
+  justify-content: center;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -462,12 +487,12 @@
 .wk-walkbtn:disabled {
   visibility: hidden;
 }
-/* Above it once the yellow path is there: step across to it, or back */
+/* Beside it once the yellow path is there: step across to it, or back */
 .wk-lanebtn {
   position: absolute;
   z-index: 6;
-  right: var(--pad);
-  bottom: calc(var(--hud) + 4.85rem);
+  right: calc(var(--pad) + 11.75rem);
+  bottom: calc(var(--edge) + 0.25rem);
   height: 2.75rem;
   padding: 0 0.9rem;
   border: 3px solid var(--ink);
@@ -502,6 +527,102 @@
 .wk-walkbtn:active {
   transform: scale(0.95);
 }
+/* Walking on his own, he waits at each board: a bar along the foot of the button shows the wait running out */
+.wk-walkbtn::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 4px;
+  background: var(--ink);
+  transform: scaleX(var(--wait, 0));
+  transform-origin: left;
+}
+
+/*
+ * The route strip: the blocks of the street in order, like the stops on a line map. The ones behind him are filled,
+ * the one he is in is marked, and each is a button that runs him there.
+ */
+.wk-route {
+  position: absolute;
+  z-index: 6;
+  left: var(--pad);
+  bottom: var(--edge);
+  pointer-events: auto;
+}
+.wk-route ol {
+  display: flex;
+  align-items: center;
+  height: 3.25rem;
+  margin: 0;
+  padding: 0 0.55rem;
+  list-style: none;
+  border: 3px solid var(--ink);
+  background: var(--white);
+}
+.wk-route li {
+  display: flex;
+  align-items: center;
+}
+/* The line between two stops */
+.wk-route li + li::before {
+  content: "";
+  width: 0.9rem;
+  height: 3px;
+  background: var(--ink);
+  opacity: 0.25;
+}
+.wk-route li[data-state="done"] + li::before,
+.wk-route li[data-state="done"] + li[data-state="here"]::before {
+  opacity: 1;
+}
+.wk-route button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.6rem;
+  padding: 0 0.45rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wk-route button:hover {
+  background: var(--concrete, #e9edef);
+}
+.wk-route button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.wk-route i {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--ink);
+  background: var(--white);
+}
+/* The challenge path's stop is yellow, like the path */
+.wk-route li[data-stop="walk"] i {
+  background: var(--sign);
+}
+.wk-route li[data-state="done"] i {
+  background: var(--ink);
+}
+.wk-route li[data-state="here"] i {
+  width: 1rem;
+  height: 1rem;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--sign);
+}
+.wk-route li[data-state="here"] span {
+  font-weight: 700;
+}
+.wk-route li[data-state="ahead"] span {
+  color: var(--ink-2);
+}
 /* The button is a switch: it walks him on its own until it is pressed again */
 .wk-walkbtn[aria-pressed="false"] .wk-walk-stop,
 .wk-walkbtn[aria-pressed="true"] .wk-walk-go {
@@ -511,25 +632,45 @@
   background: var(--white);
 }
 
+/* One fact over each corner: where he is over the route strip, his steps and speed over the button */
 .wk-hud {
   position: absolute;
   z-index: 5;
-  inset: auto 0 0 0;
-  height: var(--hud);
+  inset: auto var(--pad) calc(var(--edge) + 3.25rem + 0.5rem);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0 var(--pad);
-  background: var(--ink);
+  pointer-events: none;
   color: var(--white);
   font-family: var(--mono);
-  font-size: clamp(0.72rem, 2.4vw, 0.95rem);
+  font-size: clamp(0.72rem, 2.4vw, 0.9rem);
+}
+.wk-where,
+.wk-count {
+  padding: 0.3rem 0.6rem 0.2rem;
+  background: var(--ink);
+}
+.wk-where:empty,
+.wk-count:empty {
+  display: none;
 }
 .wk-where {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.wk-link {
+  pointer-events: auto;
+  margin-right: auto;
+  padding: 0.3rem 0.6rem 0.2rem;
+  background: var(--sign);
+  color: var(--ink) !important;
+  font-weight: 700;
+  text-decoration: none;
+}
+.wk-link[hidden] {
+  display: none;
 }
 .wk-count {
   display: flex;
@@ -567,15 +708,42 @@
   touch-action: none;
 }
 .wk.is-game .wk-walkbtn,
-.wk.is-game .wk-lanebtn {
+.wk.is-game .wk-lanebtn,
+.wk.is-game .wk-route {
   display: none;
 }
 /* The walk's own counts stop mattering on the run. They keep their room, so the bar does not change height */
 .wk.is-game .wk-count {
   visibility: hidden;
 }
+/* The intro's one main button walks him; the run is a quieter way in beside it */
+.wk-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  margin: 1.1rem 0 0 !important;
+  max-width: none !important;
+}
+.wk.is-intro .wk-walkbtn[aria-pressed="false"] {
+  visibility: hidden;
+}
+.wk-btn.wk-introwalk {
+  pointer-events: auto;
+  gap: 0.5rem;
+  border-width: 3px;
+  background: var(--sign);
+  color: var(--ink) !important;
+}
+.wk-btn.wk-introwalk:hover {
+  background: #ffdf57;
+}
+.wk-introwalk svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
 .wk-play {
-  margin: 0.3rem 0 -0.5rem !important;
+  color: var(--ink-2);
 }
 .wk-playbtn {
   pointer-events: auto;
@@ -812,6 +980,31 @@ button.wk-btn {
   color: inherit;
   text-decoration: underline;
 }
+/* The email written out, to read or copy, not only behind a button */
+.wk-finale p.wk-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  margin-top: 1rem;
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.wk-copy {
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 2px solid var(--ink);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.wk-copy:hover {
+  background: var(--concrete, #e9edef);
+}
 .wk-doors {
   display: flex;
   flex-wrap: wrap;
@@ -846,21 +1039,67 @@ button.wk-btn {
 
 @media (max-width: 40rem) {
   .wk {
-    --hud: 4.1rem;
+    --stack: calc(var(--edge) + 3.25rem + 0.6rem);
   }
   .wk-opt,
   .wk-wide {
     display: none;
   }
+  /* On a phone the strip runs the width of the screen, under the buttons */
+  .wk-route {
+    right: var(--pad);
+  }
+  .wk-route ol {
+    padding: 0 0.3rem;
+  }
+  .wk-route li:not(:first-child) {
+    flex: 1;
+  }
+  .wk-route li + li::before {
+    flex: 1;
+    width: auto;
+    min-width: 0.45rem;
+  }
+  .wk-walkbtn {
+    bottom: var(--stack);
+    min-width: 0;
+  }
+  .wk-lanebtn {
+    right: var(--pad);
+    bottom: calc(var(--stack) + 3.85rem);
+  }
+  .wk-route button {
+    padding: 0 0.3rem;
+  }
+  .wk-route li:not([data-state="here"]) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .wk-narrow {
     display: inline;
   }
-  /* Two lines, so both counts keep their labels */
-  .wk-hud {
-    flex-direction: column;
+  /* The phone hint is a sentence: it wraps rather than running off the panel */
+  .wk-keys {
+    white-space: normal;
     align-items: flex-start;
-    justify-content: center;
-    gap: 0.2rem;
+  }
+  .wk-keys svg {
+    flex: none;
+    margin-top: 0.2em;
+  }
+  /* The strip already names where he is, so over it there is just his count, beside the button */
+  .wk-hud {
+    right: auto;
+    bottom: var(--stack);
+  }
+  .wk-where {
+    display: none;
+  }
+  .wk-count {
+    min-height: 3.25rem;
   }
   .wk-sign {
     --w: 17rem;
@@ -936,6 +1175,7 @@ button.wk-btn {
 .wk.is-flat .wk-canvas,
 .wk.is-flat .wk-walkbtn,
 .wk.is-flat .wk-lanebtn,
+.wk.is-flat .wk-route,
 .wk.is-flat .wk-hud {
   display: none;
 }

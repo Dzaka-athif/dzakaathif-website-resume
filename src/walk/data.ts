@@ -43,7 +43,24 @@ export const RUN_SPEED = 36;
 /** The career signs before the crossing: where the first stands, and how far apart they are. */
 const FIRST_SIGN = 8;
 const SIGN_GAP = 34; // far enough apart that he is up to speed for a couple of seconds between two
-const LAST_SIGN = FIRST_SIGN + 7 * SIGN_GAP;
+/** Each block of the street after the first starts this much farther on, for the corner and its street sign. */
+const BLOCK_GAP = 14;
+
+/**
+ * The street is in blocks, one for each part of the story, and each block starts at a corner with a street sign.
+ * The work comes first; past the crossing, After hours runs on the career road beside the yellow challenge path.
+ */
+export type BlockId = "uni" | "lyra" | "chakra" | "after";
+export const BLOCKS: { id: BlockId; name: string; street: string }[] = [
+  { id: "uni", name: "University", street: "University Ave" },
+  { id: "lyra", name: "Lyra", street: "Lyra St" },
+  { id: "chakra", name: "Chakra Labs", street: "Chakra Labs Rd" },
+  { id: "after", name: "After hours", street: "After Hours Ln" },
+];
+/** How many career signs stand before the crossing, and the block of each in order. */
+const BEFORE: BlockId[] = ["uni", "lyra", "lyra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra"];
+const signX = (i: number) => FIRST_SIGN + i * SIGN_GAP + BLOCKS.findIndex((b) => b.id === BEFORE[i]) * BLOCK_GAP;
+const LAST_SIGN = signX(BEFORE.length - 1);
 /** The side street he crosses just before Day 1. */
 /** The side street starts far enough past the last sign that its board can fall flat before the kerb. */
 export const CROSSING = { from: LAST_SIGN + 8, to: LAST_SIGN + 11.6 };
@@ -75,8 +92,8 @@ export const merged = (x: number, end: number) => {
 /** Where the middle of each path is, x metres along. */
 export const careerZ = (x: number, end: number) => (LANE / 2) * merged(x, end);
 export const yellowZ = (x: number, end: number) => pathZ(x) + (LANE / 2 - pathZ(x)) * merged(x, end);
-/** The team waits at the "Took on a team" sign and walks with him as far as the crossing. */
-export const CREW = { from: FIRST_SIGN + 4 * SIGN_GAP + 0.5, to: CROSSING.from - 1 };
+/** The team waits at the "Leading a team" sign and walks with him through the Chakra Labs block as far as the crossing. */
+export const CREW = { from: signX(2) + 0.5, to: CROSSING.from - 1 };
 /** The stretch around the thesis sign where it turns to night; the car draws level with him at carPass. */
 /** The walk starts before sunrise and the day breaks over these metres. Cars going his way join after `traffic`. */
 /** first: how dark the page opens; run: how dark the run's nights get, a little short of full dark so what is on the lanes can be seen. */
@@ -85,6 +102,8 @@ export const NIGHT = { first: 0.68, out0: 10, out1: 44, carPass: 7, traffic: 24,
 export const KAMAY_DAY = 96;
 
 export type SignExtra = "chart" | "screen" | "mail" | "tally";
+/** The pixel-art picture of the work on a board that has no chart of its own (components/walk/boardArt.ts). */
+export type SignArt = "taillights" | "grid" | "team" | "lab" | "recorder" | "share" | "whatsapp" | "sites" | "walker" | "gym";
 
 export type Sign = {
   kind: "work" | "walk";
@@ -99,9 +118,19 @@ export type Sign = {
   title: string;
   body: string;
   when: string;
-  /** What the readout bar says while he walks up to it (work signs). */
+  /** What the readout bar says while he walks up to it (work signs): its block, and which of the block's signs it is. */
   readout?: string;
+  /** The block of the street it stands in (career-road signs). */
+  block?: BlockId;
   extra?: SignExtra;
+  art?: SignArt;
+  /**
+   * A real picture of the work, from /public, shown on the board in place of its pixel-art one: a screenshot or a
+   * photo. Leave it out until there is one.
+   */
+  image?: string;
+  /** Where to see the work itself: a live site, a repository, a video. Shown as a link while the board is read. */
+  href?: string;
   /** Wider plate for signs with a small scene in them. */
   wide?: boolean;
   day?: number;
@@ -128,111 +157,116 @@ export const PLATFORM_PULLS = [
   ["Sep", 13],
 ] as const;
 
-const workSigns: Omit<Sign, "side" | "lane">[] = (
-  [
-    {
-      title: "First Class Honours",
-      body: "I studied Advanced Computing at the University of Sydney. My thesis could tell a car's make and model at night from its taillights.",
-      when: "2021 to Nov 2024",
-      readout: "2021 to 2024 · University of Sydney",
-    },
-    {
-      title: "Joined Lyra",
-      body: "Lyra places engineers inside startups. I got in after a three-week trial, where I built an Airtable clone.",
-      when: "Dec 2024",
-      readout: "Dec 2024 · Lyra",
-    },
-    {
-      title: "Chakra Labs' data platform",
-      body: "My first client. I worked on their SQL workspace, a marketplace for datasets and database sync. Pull requests I merged each month:",
-      when: "Dec 2024 to Sep 2025",
-      readout: "2025 · Chakra Labs, data platform",
-      extra: "chart",
-    },
-    {
-      title: "Recorders for AI training data",
-      body: "I built browser extensions that record how people do tasks on screen, and the tools reviewers use to check each recording.",
-      when: "2025",
-      readout: "2025 · Collecting AI training data",
-    },
-    {
-      title: "Took on a team",
-      body: "I started managing a team of five. It grew to 12 or 13 people, and I still write code every day.",
-      when: "Nov 2025",
-      readout: "Nov 2025 · Managing at Lyra",
-    },
-    {
-      title: "Cloned apps for AI agents",
-      body: "I rebuild everyday apps like mail, calendar and chat so AI agents can practise using a computer, and I write the tasks they are graded on.",
-      when: "Since late 2025",
-      readout: "Late 2025 · Environments for AI agents",
-      extra: "screen",
-      wide: true,
-    },
-    {
-      title: "Safety benchmarks",
-      body: "I write tests that check whether an agent can be tricked by instructions hidden in the data it reads.",
-      when: "2026",
-      readout: "2026 · Agent safety benchmarks",
-      extra: "mail",
-      wide: true,
-    },
-    {
-      title: "Walking Engineer",
-      body: "I'm walking 15,000 steps a day for a year. I post about it on TikTok as @walkingengineer354.",
-      when: "The walking started 18 Aug 2026",
-      readout: "Aug 2026 · The 15k challenge",
-    },
-  ] satisfies Omit<Sign, "side" | "lane" | "kind" | "x">[]
-).map((s, i) => ({ ...s, kind: "work" as const, x: FIRST_SIGN + i * SIGN_GAP }));
+type Board = Omit<Sign, "side" | "lane" | "kind" | "x" | "block" | "readout">;
+
+/** The career road before the crossing, block by block. */
+const workSigns: Board[] = [
+  // University
+  {
+    title: "First Class Honours",
+    art: "taillights",
+    body: "I studied Advanced Computing at the University of Sydney. My thesis could tell a car's make and model at night from its taillights.",
+    when: "2021 to Nov 2024",
+  },
+  // Lyra
+  {
+    title: "Joined Lyra",
+    art: "grid",
+    body: "Lyra places engineers inside startups. I got in after a three-week trial, where I built an Airtable clone.",
+    when: "Dec 2024",
+  },
+  {
+    title: "Leading a team",
+    art: "team",
+    body: "In Nov 2025 I started managing a team of five. It grew to 12 or 13 people. I plan our work, review their code and help when someone is stuck, and I still write code every day.",
+    when: "Nov 2025 to now",
+  },
+  // Chakra Labs
+  {
+    title: "Chakra Labs",
+    art: "lab",
+    body: "My client through Lyra since Dec 2024. They're a research lab building the environments, tasks and benchmarks that AI agents are trained and tested on.",
+    when: "Dec 2024 to now",
+  },
+  {
+    title: "Chakra Labs' data platform",
+    body: "I started on their SQL workspace, a marketplace for datasets and database sync. Pull requests I merged each month:",
+    when: "Dec 2024 to Sep 2025",
+    extra: "chart",
+  },
+  {
+    title: "Recorders for AI training data",
+    art: "recorder",
+    body: "I built browser extensions that record how people do tasks on screen, and the tools reviewers use to check each recording.",
+    when: "2025",
+  },
+  {
+    title: "Cloned apps for AI agents",
+    body: "I rebuild everyday apps like mail, calendar and chat so AI agents can practise using a computer, and I write the tasks they are graded on. The latest are a hospital records system and an accounting app.",
+    when: "Since late 2025",
+    extra: "screen",
+    wide: true,
+  },
+  {
+    title: "Safety benchmarks",
+    body: "I write tests that check whether an agent can be tricked by instructions hidden in the data it reads, or notices something dangerous left lying around, like a password in a log file.",
+    when: "2026",
+    extra: "mail",
+    wide: true,
+  },
+  {
+    title: "Chakra Labs' newest product",
+    art: "share",
+    body: "I built its sharing and permissions. I also made deploys wait for database migrations, and stopped pages failing when the database ran out of connections.",
+    when: "Since Nov 2026",
+  },
+  {
+    title: `${PULLS.total} pull requests merged`,
+    body: `That's in Chakra Labs' codebases over two years. I also reviewed ${PULLS.reviews} of my teammates' pull requests.`,
+    when: `Dec 2024 to ${PULLS.asOf}`,
+    extra: "tally",
+  },
+];
 
 /**
- * The career road goes on beside the challenge path: what he did while walking it.
- * From the pull requests he merged between 18 Aug and 10 Dec 2026, described without the client's names.
+ * After hours: the career road goes on beside the challenge path with what I do outside work.
  * They stand between the challenge's own signs, so no two boards are read at once.
  */
-const ALONG_AT = [2.4, 61.4, 86.4, 153.4, 179.4, 225.4];
-const alongSigns: Omit<Sign, "side" | "lane">[] = (
-  [
-    {
-      title: "Safety tasks for AI agents",
-      body: "I wrote tests of whether an agent notices something dangerous left in its workspace, like a password in a log file.",
-      when: "Aug to Oct 2026",
-      readout: "Aug 2026 · Safety tasks for agents",
-    },
-    {
-      title: "Two more apps to practise on",
-      body: "I added a hospital records system and an accounting app. I also fixed the grading so the same run always gets the same score.",
-      when: "Sep to Nov 2026",
-      readout: "Autumn 2026 · Cloned apps and grading",
-    },
-    {
-      title: "A year of managing",
-      body: "I plan the team's work, review their code and help when someone is stuck.",
-      when: "Nov 2025 to now",
-      readout: "A year in · Managing at Lyra",
-    },
-    {
-      title: "The client's newest product",
-      body: "I built its sharing and permissions. I also made deploys wait for database migrations, and stopped pages failing when the database ran out of connections.",
-      when: "Since 6 Nov 2026",
-      readout: "Nov 2026 · A new product",
-    },
-    {
-      title: "After hours",
-      body: "On the side I built a rent tracker with a WhatsApp bot that reads bank-transfer screenshots, a web-novel site and a website for a wardrobe maker.",
-      when: "Side projects, 2025 to 2026",
-      readout: "After hours · Side projects",
-    },
-    {
-      title: `${PULLS.total} pull requests merged`,
-      body: `That's in the client's codebases over two years. I also reviewed ${PULLS.reviews} of my teammates' pull requests.`,
-      when: `Dec 2024 to ${PULLS.asOf}`,
-      readout: "Two years · Pull requests merged",
-      extra: "tally",
-    },
-  ] satisfies Omit<Sign, "side" | "lane" | "kind" | "x">[]
-).map((s, i) => ({ ...s, kind: "work" as const, x: DAY1_X + ALONG_AT[i] }));
+const ALONG_AT = [2.4, 61.4, 153.4, 179.4];
+const alongSigns: Board[] = [
+  {
+    title: "Rent tracker with a WhatsApp bot",
+    art: "whatsapp",
+    body: "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
+    when: "Side project, Nov 2026",
+  },
+  {
+    title: "Sites for other people",
+    art: "sites",
+    body: "I built a site for hosting and reading web novels, and a product showcase for a built-in wardrobe company.",
+    when: "Side projects, 2025 to 2026",
+  },
+  {
+    title: "Walking Engineer",
+    art: "walker",
+    body: "I post my walks on TikTok as @walkingengineer354.",
+    when: "The walking started 18 Aug 2026",
+  },
+  {
+    title: "Gym",
+    art: "gym",
+    body: "I was obsessed with it right up until I got married in February. These days it's once a week. My proudest moment was 7 reps on the seated chest press machine with 100 kg.",
+    when: "Once a week",
+  },
+];
+
+/** "Chakra Labs · 3 of 7": which block a sign is in, and where in it. */
+const readoutOf = (block: BlockId, list: BlockId[], i: number) => {
+  const name = BLOCKS.find((b) => b.id === block)!.name;
+  const mine = list.filter((b) => b === block);
+  const n = list.slice(0, i + 1).filter((b) => b === block).length;
+  return mine.length > 1 ? `${name} · ${n} of ${mine.length}` : name;
+};
 
 /** Where the challenge path comes out beside the career road: a sign on the road says what it is. */
 const crossroads: Sign = {
@@ -242,7 +276,7 @@ const crossroads: Sign = {
   lane: 0,
   far: true,
   title: "15,000 steps a day, for a year",
-  body: "The yellow path is my step challenge. Each bar is a day, longer for more steps, and outlined if I fell short of 15,000. Press → or the yellow button to walk it.",
+  body: "The yellow path is my step challenge. Each bar is a day, longer for more steps, and outlined if I fell short of 15,000. Press → or the “Walk the yellow path” button to walk it.",
   when: "Day 1 · 18 Aug 2026",
   readout: "18 Aug 2026 · The 15k challenge starts",
 };
@@ -262,32 +296,43 @@ const daySigns: Omit<Sign, "kind" | "x" | "side" | "lane">[] = [
 ];
 
 export const signs: Sign[] = [
-  ...workSigns.map((s, i): Sign => ({ ...s, lane: 0, side: i % 2 ? -1 : 1 })),
+  ...workSigns.map(
+    (s, i): Sign => ({ ...s, kind: "work", lane: 0, side: i % 2 ? -1 : 1, x: signX(i), block: BEFORE[i], readout: readoutOf(BEFORE[i], BEFORE, i) }),
+  ),
   crossroads,
   // Beside the challenge path the career signs keep to the left of the road, and the challenge's to the right of its path
-  ...alongSigns.map((s): Sign => ({ ...s, lane: 0, side: -1 })),
+  ...alongSigns.map(
+    (s, i): Sign => ({
+      ...s,
+      kind: "work",
+      lane: 0,
+      side: -1,
+      x: DAY1_X + ALONG_AT[i],
+      block: "after",
+      readout: `After hours · ${i + 1} of ${alongSigns.length}`,
+    }),
+  ),
   ...daySigns.map((s): Sign => ({ ...s, kind: "walk", lane: 1, x: dayX(s.day!), side: 1 })),
 ];
+
+/** The corner each block starts at, where its street sign stands: a little before its first board. */
+export const blockStart = (id: BlockId) => {
+  const first = signs.find((s) => s.block === id)!;
+  return id === "after" ? CROSSING.to + 2 : id === "uni" ? 2.5 : first.x - 15;
+};
 
 /* Reading the billboards ------------------------------------------------ */
 
 /**
- * Coming up to a billboard on his own path he looks across at it, its words sharpen and he eases off a little; the
- * street around him slows right down while he reads. zone: the metres over which the board is read. in, out: the
- * metres over which he turns to it and away again. slow: how much of his walking pace he lets go. world: how much
- * of the street's own pace it loses, cars, birds and all.
+ * Coming up to a billboard on his own path he looks across at it, its words sharpen and he eases off a little.
+ * zone: the metres over which the board is read. in, out: the metres over which he turns to it and away again.
+ * slow: how much of his walking pace he lets go.
  */
-export const READ = { zone: 6, in: 5, out: 1.2, slow: 0.2, world: 0.7 };
+export const READ = { zone: 6, in: 5, out: 1.2, slow: 0.2 };
 
 /* Things on the street between the signs ------------------------------- */
 
 /** Roadside "your speed" signs: they read his speed as he comes up, and the camera on top flashes if he is over the limit. */
 export const SPEED_LIMIT = 50;
 /** Each stands where he is up to speed for the whole approach: the first right of the career road, the second right of the yellow path. */
-export const RADARS = [FIRST_SIGN + SIGN_GAP + 18, DAY1_X + 116.4];
-/** Puddles on the career road: jump them, or splash through. */
-/** Parked while the first stretch is finished: puddles to jump. */
-export const PUDDLES: number[] = [];
-/** A coffee cart on the footpath, and someone out with a dog. */
-export const COFFEE_X = FIRST_SIGN + SIGN_GAP * 4.5;
-export const DOG_X = FIRST_SIGN + SIGN_GAP * 2.45;
+export const RADARS = [signX(1) + 18, DAY1_X + 116.4];

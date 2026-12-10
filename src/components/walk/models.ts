@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { matte as toon, type Matte } from "./toon";
 
 /*
  * Models from other people's libraries, in /public/models: Kenney's (CC0) and the Opera House by Nick Reinhardt
@@ -20,8 +21,7 @@ function matte(m: THREE.Material) {
   let out = mattes.get(m.uuid);
   if (!out) {
     const s = m as THREE.MeshStandardMaterial;
-    out = new THREE.MeshLambertMaterial({
-      color: s.color ?? 0xffffff,
+    out = toon(s.color ?? 0xffffff, {
       map: s.map ?? null,
       emissive: s.emissive ?? 0x000000,
       emissiveMap: s.emissiveMap ?? null,
@@ -91,7 +91,7 @@ export function swapIn(
   path: string,
   stand: Fit,
   at?: THREE.Vector3Like,
-  tune?: (material: THREE.MeshLambertMaterial) => void,
+  tune?: (material: Matte) => void,
 ) {
   void placed(path, stand).then((m) => {
     if (!m) return;
@@ -103,7 +103,7 @@ export function swapIn(
         for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
           if (seen.has(mat)) continue;
           seen.add(mat);
-          tune(mat as THREE.MeshLambertMaterial);
+          tune(mat as Matte);
         }
       });
     }

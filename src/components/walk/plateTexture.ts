@@ -5,6 +5,7 @@
 // and only the edges of the letters are dithered.
 
 import { PLATFORM_PULLS, PULLS, type Sign } from "@/walk/data";
+import { ART_H, drawArt, imageHeight } from "./boardArt";
 
 /** Canvas pixels across an ordinary board; a wide one is wider in proportion. */
 export const PLATE_W = 560;
@@ -51,7 +52,11 @@ export async function loadPlateFonts(fonts: PlateFonts) {
   await Promise.all(need.map((f) => document.fonts.load(f).catch(() => [])));
 }
 
-export function drawPlate(sign: Sign, fonts: PlateFonts): HTMLCanvasElement {
+/**
+ * images: the boards' real pictures that have loaded, by path. A board whose picture has loaded shows it; until
+ * then, or without one, it shows its pixel-art picture.
+ */
+export function drawPlate(sign: Sign, fonts: PlateFonts, images?: Map<string, HTMLImageElement>): HTMLCanvasElement {
   const W = sign.wide ? WIDE_W : PLATE_W;
   const cw = W - 2 * (MARGIN + LINE + PAD_X);
   const walk = sign.kind === "walk";
@@ -184,6 +189,26 @@ export function drawPlate(sign: Sign, fonts: PlateFonts): HTMLCanvasElement {
         });
       },
     });
+  }
+
+  const img = sign.image ? images?.get(sign.image) : undefined;
+  if (img) {
+    const h = Math.min(260, imageHeight(img, cw));
+    blocks.push({
+      h,
+      gap: 16,
+      draw: (c, x, y, w) => {
+        // Fitted inside the band, in an ink frame
+        const iw = Math.round((img.naturalWidth / img.naturalHeight) * h);
+        const ix = x + Math.max(0, Math.round((w - iw) / 2));
+        c.fillStyle = INK;
+        c.fillRect(ix - 3, y - 3, Math.min(w, iw) + 6, h + 6);
+        c.drawImage(img, ix, y, Math.min(w, iw), h);
+      },
+    });
+  } else if (sign.art) {
+    const art = sign.art;
+    blocks.push({ h: ART_H, gap: 16, draw: (c, x, y, w) => drawArt(c, art, x, y, w, fonts) });
   }
 
   blocks.push(text(sign.when, `500 24px ${fonts.mono}`, 30, soft, 14));

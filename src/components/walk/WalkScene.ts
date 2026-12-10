@@ -4,14 +4,16 @@ import { RenderPixelatedPass } from "three/examples/jsm/postprocessing/RenderPix
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { DitherShader } from "../pixelDither";
+import { matte, type Matte } from "./toon";
 import { Figure } from "./Figure";
 import { loadMotion } from "./motion";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
 import { placed, swapIn } from "./models";
+import { Kit, type Swap } from "./kit";
 import { BAR, FALL, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, nightAt, rollClip, rushAt, type Kind, type Row } from "./run";
-import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
-import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
+import { CAR_BASE, CAR_SPECS, carBody, type CarKind } from "./voxelProps";
+import { BLOCKS, blockStart, READ, CREW, CROSSING, DAY_GAP, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type BlockId, type Sign } from "@/walk/data";
 
 /* The street, in metres, drawn as 3D pixel art (the same low-resolution, outlined, dithered render as the house).
    x runs along the paths, the way he walks and the way the camera looks, so the path goes straight up the screen.
@@ -29,6 +31,33 @@ const BOARD_W = 4.6; // metres across a billboard beside the path (a wider sign 
 const GANTRY_W = 4.2; // and across one that spans the path, on a narrow screen
 const KERB = -6.6; // left edge of the footpath: wide enough that a billboard on that side stands, and falls, on the paving
 const PAVE = 9; // its right edge
+/**
+ * Where the fronts of the buildings stand: across the road and verge on his left, and right at the back of the
+ * footpath on his right, so the street is about 24 metres from wall to wall, as a real one is, and the buildings
+ * frame the path instead of standing off across a plaza.
+ */
+const FACE_L = KERB - 8.7;
+const FACE_R = PAVE + 0.4;
+
+/* The city's kit: every piece it is built from, so they load together before the street is set out. */
+const CITY = {
+  modular: ["building-block", "building-steps-narrow-windows-round", "building-windows-sills-round", "building-windows-high-middle", "building-windows-high-top-round", "building-door-window", "building-window-door-window-round", "building-window-awnings", "building-window-large", "building-window-balcony", "building-windows-round", "building-windows-sills", "roof-gable"].map((n) => `city/modular/${n}.glb`),
+  castle: ["tower-square-base", "tower-square-mid", "tower-square-mid-windows", "tower-square-top", "tower-square-top-roof-high"].map((n) => `city/castle/${n}.glb`),
+  kaykit: [..."ABCDEFGH"].map((n) => `city/kaykit/building_${n}_withoutBase.gltf`).concat(["city/kaykit/bush.gltf"]),
+  commercial: [..."abcdefghiklmn"].map((n) => `city/commercial/building-${n}.glb`)
+    .concat([..."abcde"].map((n) => `city/commercial/building-skyscraper-${n}.glb`))
+    .concat([..."abcdefghijklm"].map((n) => `city/commercial/low-detail-building-${n}.glb`), ["city/commercial/low-detail-building-wide-a.glb", "city/commercial/low-detail-building-wide-b.glb"]),
+  nature: ["tree_oak", "tree_default", "tree_detailed", "tree_fat", "tree_plateau", "tree_cone", "tree_pineTallA", "tree_palmTall", "tree_palmDetailedTall"].map((n) => `city/nature/${n}.glb`),
+};
+/** After hours' painted terraces. */
+const PASTELS = [0xf2b8a8, 0xa9d4bd, 0xf3dfa2, 0xa9c3e3, 0xe3b3cf, 0xf4efe6];
+/** Chakra Labs' offices: white concrete, cool grey, pale stone. */
+const CONCRETE = [0xe4e7ea, 0xb4c1cf, 0xd8ccb6, 0x9eadbf];
+/** Each kind of tree's leaves. */
+const LEAVES: Record<string, number> = {
+  tree_oak: 0x5a9a3f, tree_default: 0x6aa84a, tree_detailed: 0x4f8f3a, tree_fat: 0x5f9f44, tree_plateau: 0x6d9e3c,
+  tree_cone: 0x2f6b45, tree_pineTallA: 0x2b6040, tree_palmTall: 0x6fae48, tree_palmDetailedTall: 0x67a843,
+};
 const ROAD_Y = -0.07;
 const PAD_H = 0.1;
 
@@ -47,8 +76,7 @@ function rng(seed: number) {
 /** Where a sign's board stands. On the left it keeps clear of the career path. */
 const CLOUD_SPAN = 260;
 
-const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
-  new THREE.MeshLambertMaterial({ color, ...extra });
+const lambert = (color: number, extra: THREE.MeshToonMaterialParameters = {}) => matte(color, extra);
 
 /** Seconds from touching down after a jump to running freely again. */
 const LAND = 0.38;
@@ -63,6 +91,61 @@ const TEAM: Outfit[] = [
   { top: 0x3f7f5a, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0x45464d, hood: true }, // in a hoodie
 ];
 
+/**
+ * People out on the footpath in each block, standing about in twos and threes: students with bags by the
+ * university, a coffee crowd in Lyra, people in work clothes outside Chakra Labs, and gym clothes After hours.
+ * at: metres into the block; the group stands near the shopfronts on his right.
+ */
+const LOCALS: Record<BlockId, { at: number; who: Outfit[] }[]> = {
+  uni: [
+    { at: 9, who: [
+      { top: 0x7a3b5e, sleeves: "long", bottom: 0x2c3a5a, legs: "long", shoes: 0xe9e6dc, bag: 0x2f3a2a },
+      { top: 0xd9c9a3, sleeves: "short", bottom: 0x3a3f4a, legs: "long", shoes: 0x45464d, bag: 0x8a3b2a },
+    ] },
+    { at: 30, who: [
+      { top: 0x3b5e7a, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0xe9e6dc, hood: true },
+      { top: 0xe0b04a, sleeves: "short", bottom: 0x5a6070, legs: "shorts", shoes: 0x45464d, bag: 0x25252b },
+      { top: 0xf2f2ee, sleeves: "short", bottom: 0x2c3a5a, legs: "long", shoes: 0x8a3b2a },
+    ] },
+  ],
+  lyra: [
+    { at: 14, who: [
+      { top: 0x9a5a3a, sleeves: "long", bottom: 0x2c2c30, legs: "long", shoes: 0x25252b },
+      { top: 0xeae2d0, sleeves: "short", bottom: 0x4a5a7a, legs: "long", shoes: 0xe9e6dc, cap: 0x4a5a7a },
+    ] },
+    { at: 50, who: [
+      { top: 0x25252b, sleeves: "short", bottom: 0x8d9099, legs: "long", shoes: 0xe9e6dc },
+      { top: 0xc8604a, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0x45464d, bag: 0x6b4a34 },
+    ] },
+  ],
+  chakra: [
+    { at: 22, who: [
+      { top: 0xf0f0f4, sleeves: "long", bottom: 0x2a2e38, legs: "long", shoes: 0x1d1d22, bag: 0x25252b },
+      { top: 0x6f7c8f, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0x45464d },
+      { top: 0x2a2e38, sleeves: "long", bottom: 0x5a6070, legs: "long", shoes: 0xe9e6dc, hood: true },
+    ] },
+    { at: 104, who: [
+      { top: 0x3a6a8f, sleeves: "long", bottom: 0x2a2e38, legs: "long", shoes: 0x1d1d22 },
+      { top: 0xe8e4da, sleeves: "short", bottom: 0x3a3f4a, legs: "long", shoes: 0x45464d, bag: 0x3a3f4a },
+    ] },
+    { at: 176, who: [
+      { top: 0x2a2e38, sleeves: "short", bottom: 0x8d9099, legs: "long", shoes: 0xe9e6dc },
+      { top: 0x8f3a4a, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0x1d1d22 },
+    ] },
+  ],
+  after: [
+    { at: 12, who: [
+      { top: 0x1d1d22, sleeves: "none", bottom: 0x1d1d22, legs: "shorts", shoes: 0xe9e6dc },
+      { top: 0x4a8f6a, sleeves: "short", bottom: 0x3a3f4a, legs: "shorts", shoes: 0x45464d, cap: 0x1d1d22 },
+    ] },
+    { at: 70, who: [
+      { top: 0xe07a9a, sleeves: "short", bottom: 0x25252b, legs: "long", shoes: 0xe9e6dc },
+      { top: 0xd9c9a3, sleeves: "long", bottom: 0x2c3a5a, legs: "long", shoes: 0x8a3b2a },
+      { top: 0x25252b, sleeves: "short", bottom: 0x5a6070, legs: "long", shoes: 0x45464d },
+    ] },
+  ],
+};
+
 /** Where each of the team walks, relative to him: metres behind, metres to his right. */
 const CREW_SPOTS = [
   [-0.5, -1.2],
@@ -74,17 +157,28 @@ const CREW_SPOTS = [
 /* ------------------------------------------------------------------ */
 
 /**
- * Time slowing at a billboard: the street loses its colour and closes in at the edges while the board he is
- * reading keeps its own, the colours split a little away from it, and as it starts a ripple goes out from the board.
- * s: how far time has slowed, 0 to 1. focus: the board on the screen. ring: how far the ripple has gone, 0 to 1.
+ * The light of the street, block by block. Each block has a grade of its own and the street crossfades between them
+ * over the corner, so walking into the next block feels like stepping into another air: a warm early morning on
+ * campus, clear bright daylight among Lyra's brick, a cool clean light round the glass of Chakra Labs, and the gold
+ * of late afternoon for After hours. It is a split grade, as a painter would light it: the shadows always go cool
+ * (lilac, blue, teal, violet) and only the lit side takes the block's warmth. high scales the lit tones, shadow is
+ * added to the dark ones, sat is colour, dusk how far towards evening the sky is.
  */
-const SlowShader = {
+type Tone = { high: [number, number, number]; shadow: [number, number, number]; sat: number; dusk: number };
+const TONES: Record<BlockId | "street", Tone> = {
+  uni: { high: [1.08, 1, 0.88], shadow: [0.05, 0.02, 0.09], sat: 1.05, dusk: 0 },
+  lyra: { high: [1.03, 1.01, 0.97], shadow: [0, 0.02, 0.07], sat: 1.1, dusk: 0 },
+  chakra: { high: [0.99, 1.01, 1.04], shadow: [0, 0.05, 0.06], sat: 1.02, dusk: 0 },
+  after: { high: [1.1, 0.98, 0.86], shadow: [0.07, 0.01, 0.1], sat: 1.12, dusk: 0.26 },
+  street: { high: [1, 1, 1], shadow: [0, 0, 0], sat: 1, dusk: 0 },
+};
+
+const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    s: { value: 0 },
-    focus: { value: new THREE.Vector2(0.5, 0.5) },
-    aspect: { value: 1 },
-    ring: { value: -1 },
+    high: { value: new THREE.Vector3(1, 1, 1) },
+    shadow: { value: new THREE.Vector3(0, 0, 0) },
+    sat: { value: 1 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -95,32 +189,17 @@ const SlowShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float s;
-    uniform vec2 focus;
-    uniform float aspect;
-    uniform float ring;
+    uniform vec3 high;
+    uniform vec3 shadow;
+    uniform float sat;
     varying vec2 vUv;
-
     void main() {
-      vec2 d = vUv - focus;
-      d.x *= aspect;
-      float r = length(d);
-      vec2 uv = vUv;
-      float wave = 0.0;
-      if (ring >= 0.0 && ring < 1.0) {
-        float k = (r - ring * 1.5) / 0.05;
-        wave = exp(-k * k) * (1.0 - ring);
-        uv -= normalize(d + 1e-5) * vec2(1.0 / aspect, 1.0) * wave * 0.005;
-      }
-      float keep = smoothstep(0.6, 0.3, r);
-      vec2 split = (vUv - focus) * 0.0025 * s * (1.0 - keep);
-      vec3 c = vec3(texture2D(tDiffuse, uv + split).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - split).b);
-      float l = dot(c, vec3(0.299, 0.587, 0.114));
-      vec3 cold = vec3(l) * vec3(0.95, 0.99, 1.05);
-      c = mix(c, cold, 0.22 * s * (1.0 - keep));
-      c *= 1.0 - 0.12 * s * smoothstep(0.45, 1.0, length((vUv - 0.5) * 1.414));
-      c += wave * 0.03;
-      gl_FragColor = vec4(c, 1.0);
+      vec4 t = texture2D(tDiffuse, vUv);
+      float l = dot(t.rgb, vec3(0.299, 0.587, 0.114));
+      vec3 c = mix(vec3(l), t.rgb, sat);
+      c *= mix(vec3(1.0), high, smoothstep(0.3, 0.95, l));
+      c += shadow * (1.0 - smoothstep(0.05, 0.6, l));
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), t.a);
     }
   `,
 };
@@ -193,11 +272,9 @@ export class WalkScene {
   private composer: EffectComposer;
   private pixelPass: RenderPixelatedPass;
   private ditherPass: ShaderPass;
-  private slowPass: ShaderPass;
+  private gradePass: ShaderPass;
+  private tone: Tone = { ...TONES.uni, high: [...TONES.uni.high], shadow: [...TONES.uni.shadow] };
   /** How far time has slowed at a billboard (0 to 1), and the street's own clock, which runs slow with it. */
-  private slow = 0;
-  private slowing = false;
-  private ringAt = -1e9;
   private worldNow = 0;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(38, 1, 0.5, 260);
@@ -242,6 +319,10 @@ export class WalkScene {
 
   private me: Figure;
   private crew: { fig: Figure; k: number; back: number }[] = [];
+  private locals: { fig: Figure; x: number; k: number }[] = [];
+  private signalGo = new THREE.MeshBasicMaterial({ color: 0x1d3a26 });
+  private signalStop = new THREE.MeshBasicMaterial({ color: 0xff4a3a });
+  private signalOn = false;
   /** When a speed camera last went off, for the page to give it a sound. */
   flashAt = -1e9;
   private boards: (Board | null)[] = [];
@@ -255,20 +336,14 @@ export class WalkScene {
   private vel = 0;
   private bang = new THREE.Group();
   private radars: { x: number; group: THREE.Group; right: boolean; peak: number; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture; shown: number; flash: THREE.Mesh; light: THREE.PointLight; at: number }[] = [];
-  private drops!: THREE.InstancedMesh;
-  private dropSeeds: [number, number, number][] = [];
-  private splash = { at: -1e9, x: 0 };
-  private steam: THREE.Mesh[] = [];
-  private walker: { fig: Figure; group: THREE.Group; dog: THREE.Group; tail: THREE.Group; x: number; spinAt: number } | null = null;
   private skyline = new THREE.Group();
   private skyMats = [new THREE.MeshBasicMaterial({ fog: false }), new THREE.MeshBasicMaterial({ fog: false })];
-  private facades: THREE.MeshLambertMaterial[] = [];
-  private shopMat!: THREE.MeshLambertMaterial;
+  private facades: Matte[] = [];
   private car!: THREE.Group;
   private carGlow!: THREE.PointLight;
   private cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   /** Every voxel model carries its colours in the mesh, so they all share this one material. */
-  private voxMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private voxMat = matte(0xffffff, { vertexColors: true });
   private kamaySun: THREE.Mesh | null = null;
   private ibises: Ibis[] = [];
   private dots!: THREE.InstancedMesh;
@@ -314,7 +389,7 @@ export class WalkScene {
     this.skyTex.generateMipmaps = false;
     this.skyTex.minFilter = THREE.LinearFilter;
     this.scene.background = this.skyTex;
-    this.scene.fog = new THREE.Fog(this.skyLow[0].getHex(), 30, 115);
+    this.scene.fog = new THREE.Fog(this.skyLow[0].getHex(), 40, 150);
 
     this.hemi = new THREE.HemisphereLight(0xbcd2ff, 0xc2ab8c, 1.05);
     this.scene.add(this.hemi);
@@ -336,6 +411,7 @@ export class WalkScene {
     this.buildGround();
     this.buildPath();
     this.buildSigns();
+    this.buildStreetSigns();
     this.buildCity();
     this.buildClouds();
     this.buildSkyline();
@@ -347,9 +423,6 @@ export class WalkScene {
     this.buildWind();
     this.buildDust();
     this.buildRadars();
-    this.buildPuddles();
-    this.buildCoffee();
-    this.buildDogWalker();
     this.buildLap();
     this.buildRunProps();
 
@@ -366,14 +439,36 @@ export class WalkScene {
       this.scene.add(fig.root);
       this.crew.push({ fig, k: i + 1, back: 0 });
     });
+    // People on the footpath, in a loose ring, each turned to the middle of the group, clear of the boards
+    const boardsOnRight = signs.filter((s) => s.side === 1 && s.lane === 0).map((s) => s.x);
+    let k = 0;
+    for (const { id } of BLOCKS) {
+      for (const g of LOCALS[id]) {
+        let gx = blockStart(id) + g.at;
+        while (boardsOnRight.some((b) => Math.abs(b - gx) < 4.5)) gx += 2;
+        const gz = PAVE - 1.9;
+        g.who.forEach((outfit, i) => {
+          const a = (i / g.who.length) * Math.PI * 2 + k;
+          const fig = new Figure(outfit, this.voxMat);
+          const px = gx + Math.cos(a) * 0.62;
+          const pz = gz + Math.sin(a) * 0.55;
+          fig.root.position.set(px, 0, pz);
+          fig.root.rotation.y = Math.atan2(-(gz - pz), gx - px);
+          fig.root.scale.setScalar(0.92 + ((k * 7) % 5) * 0.03);
+          fig.root.visible = false;
+          this.scene.add(fig.root);
+          this.locals.push({ fig, x: gx, k });
+          k++;
+        });
+      }
+    }
 
     this.composer = new EffectComposer(renderer);
-    this.pixelPass = new RenderPixelatedPass(2, this.scene, this.camera, { normalEdgeStrength: 0.3, depthEdgeStrength: 0.45 });
+    this.pixelPass = new RenderPixelatedPass(2, this.scene, this.camera, { normalEdgeStrength: 0.15, depthEdgeStrength: 0.75 });
     this.composer.addPass(this.pixelPass);
     this.composer.addPass(new OutputPass());
-    this.slowPass = new ShaderPass(SlowShader);
-    this.slowPass.enabled = false;
-    this.composer.addPass(this.slowPass);
+    this.gradePass = new ShaderPass(GradeShader);
+    this.composer.addPass(this.gradePass);
     this.ditherPass = new ShaderPass(DitherShader);
     this.ditherPass.uniforms.levels.value = 20;
     this.ditherPass.uniforms.strength.value = 0.8;
@@ -412,7 +507,9 @@ export class WalkScene {
   private lapFrom = 0;
   private lapGround: (a: number, b: number) => void = () => {};
   private lapPath: (a: number, b: number) => void = () => {};
-  private lapCity: (a: number, b: number, gap: [number, number]) => void = () => {};
+  private lapCity: (a: number, b: number, gap: [number, number]) => Promise<THREE.Object3D[]> = async () => [];
+  private lapReady: (() => void) | null = null;
+  private cityLoaded = false;
   private lapBenches: (a: number, b: number) => void = () => {};
   private lapLamps: (a: number, b: number) => void = () => {};
   private tailClouds: { g: THREE.Group; x: number }[] = [];
@@ -486,31 +583,73 @@ export class WalkScene {
     const grass = lambert(0x6aa857);
     const kerb = lambert(0xa9a293);
 
-    // Footpath pavers, in two runs with the side street between them
-    const pavers = this.canvasTexture(64, (c) => {
-      const tones = ["#d6d2c8", "#cecac0", "#d2cec4", "#dad6cc"];
-      for (let i = 0; i < 4; i++) {
-        c.fillStyle = tones[i];
-        c.fillRect((i % 2) * 32, Math.floor(i / 2) * 32, 32, 32);
-      }
-      c.fillStyle = "#b1afa9";
-      for (const v of [0, 32]) {
-        c.fillRect(v, 0, 1, 64);
-        c.fillRect(0, v, 64, 1);
-      }
-      c.fillStyle = "#bfbdb7";
-      for (const [x, y] of [[9, 12], [44, 7], [21, 50], [53, 41], [38, 27]]) c.fillRect(x, y, 2, 1);
-    });
-    const run = (a: number, b: number) => {
-      const tex = pavers.clone();
+    // Footpath paving, a different stone in each block so the ground changes underfoot as the buildings do:
+    // sandstone flags at the university, brick pavers in Lyra, big concrete slabs round Chakra Labs, a tiled
+    // terracotta-and-cream path for After hours, and plain grey pavers past the end of the street.
+    const paving = (kind: BlockId | "street") =>
+      this.canvasTexture(64, (c) => {
+        const fill = (tones: string[], joint: string, rows: number, cols: number, stagger: boolean) => {
+          const h = 64 / rows;
+          const w = 64 / cols;
+          c.fillStyle = joint;
+          c.fillRect(0, 0, 64, 64);
+          for (let r = 0; r < rows; r++)
+            for (let k = -1; k < cols; k++) {
+              const x = k * w + (stagger && r % 2 ? w / 2 : 0);
+              c.fillStyle = tones[(r * 3 + k * 5 + 7) % tones.length];
+              c.fillRect(x + 1, r * h + 1, w - 1, h - 1);
+            }
+        };
+        if (kind === "uni") fill(["#e4cfa2", "#dcc595", "#e8d6ae", "#d8c08f"], "#b49c72", 3, 2, true);
+        else if (kind === "lyra") fill(["#a95c45", "#9d533e", "#b4684f", "#8f4b38", "#a65a43"], "#6b3a2d", 8, 4, true);
+        else if (kind === "chakra") {
+          fill(["#cdd0d4", "#c6c9ce", "#d2d5d8"], "#a2a7ae", 1, 1, false);
+          c.fillStyle = "#a2a7ae";
+          c.fillRect(0, 32, 64, 1);
+        } else if (kind === "after") {
+          // Black-and-cream Victorian tiles, laid on the diagonal
+          c.fillStyle = "#efe2c6";
+          c.fillRect(0, 0, 64, 64);
+          c.fillStyle = "#c46f52";
+          for (const [x, y] of [[0, 0], [32, 32], [64, 0], [0, 64], [64, 64]]) {
+            c.beginPath();
+            c.moveTo(x, y - 16);
+            c.lineTo(x + 16, y);
+            c.lineTo(x, y + 16);
+            c.lineTo(x - 16, y);
+            c.fill();
+          }
+          c.fillStyle = "#2b2a30";
+          for (const [x, y] of [[32, 0], [0, 32], [64, 32], [32, 64]]) c.fillRect(x - 3, y - 3, 6, 6);
+        } else {
+          fill(["#d6d2c8", "#cecac0", "#d2cec4", "#dad6cc"], "#b1afa9", 2, 2, false);
+          c.fillStyle = "#bfbdb7";
+          for (const [x, y] of [[9, 12], [44, 7], [21, 50], [53, 41], [38, 27]]) c.fillRect(x, y, 2, 1);
+        }
+      });
+    const tiles = new Map<string, THREE.CanvasTexture>();
+    // Where one block's paving meets the next, a band of dark granite across the footpath: the threshold
+    const granite = lambert(0x4a4d55);
+    const run = (a: number, b: number, kind: BlockId | "street") => {
+      if (b <= a) return;
+      let base = tiles.get(kind);
+      if (!base) tiles.set(kind, (base = paving(kind)));
+      const tex = base.clone();
       tex.repeat.set((b - a) / 2.4, (PAVE - KERB) / 2.4);
       tex.needsUpdate = true;
       this.slab(a, b, KERB, PAVE, 0, lambert(0xffffff, { map: tex }));
       this.box(b - a, 0.14, 0.2, kerb, (a + b) / 2, -0.07, KERB - 0.1);
       this.slab(a, b, PAVE, 60, -0.02, far, false); // the ground the buildings on his right stand on
+      if (kind !== "uni" && kind !== "street") this.slab(a, a + 0.6, KERB, PAVE, 0.004, granite);
     };
-    run(x0, CROSSING.from);
-    run(CROSSING.to, x1);
+    const lyra = blockStart("lyra");
+    const chakra = blockStart("chakra");
+    const street = this.end - 15;
+    run(x0, lyra, "uni");
+    run(lyra, chakra, "lyra");
+    run(chakra, CROSSING.from, "chakra");
+    run(CROSSING.to, street, "after");
+    run(street, x1, "street");
 
     // The road on his left, and the side street he crosses
     const asphalt = lambert(0x3b3e47);
@@ -545,7 +684,7 @@ export class WalkScene {
 
     // The same ground, for the stretch that repeats past the end
     this.lapGround = (a, b) => {
-      run(a, b);
+      run(a, b, "street");
       this.slab(a, b, KERB - 6.4, KERB - 0.2, ROAD_Y, asphalt);
       const lines = dashes.clone();
       lines.repeat.set((b - a) / 3, 1);
@@ -726,6 +865,45 @@ export class WalkScene {
     if (dots.instanceColor) dots.instanceColor.needsUpdate = true;
     dots.receiveShadow = true;
     this.dots = this.add(dots);
+
+    /*
+     * Beside the yellow path, the same days as a bar chart he walks past: one column a day, as tall as its steps,
+     * under a yellow rail at 15,000. A day over the goal pokes up through the rail; a short day stops under it.
+     */
+    const PER = 0.62; // metres of height for 10,000 steps
+    const railH = (GOAL / 10000) * PER;
+    const counted = Math.min(today, steps.length);
+    const cols = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lambert(0xffffff), counted);
+    const shortDay = new THREE.Color(0xc0503a);
+    const overGoal = new THREE.Color(0x6b5410);
+    const side = PATH_W + 0.32;
+    for (let d = 1; d <= counted; d++) {
+      const s = steps[d - 1] ?? 0;
+      const h = Math.max(0.04, (s / 10000) * PER);
+      const at = dayX(d);
+      this.m4.compose(this.v.set(at, h / 2, yellowZ(at, this.end) + side), this.q.identity(), new THREE.Vector3(DAY_GAP * 0.32, h, 0.18));
+      cols.setMatrixAt(d - 1, this.m4);
+      cols.setColorAt(d - 1, s >= GOAL ? overGoal : shortDay);
+    }
+    cols.instanceMatrix.needsUpdate = true;
+    if (cols.instanceColor) cols.instanceColor.needsUpdate = true;
+    cols.castShadow = true;
+    cols.receiveShadow = true;
+    this.add(cols);
+    // The rail at 15,000, on a post every ten days
+    const rail = lambert(YELLOW);
+    const railFrom = dayX(1) - DAY_GAP / 2;
+    const railTo = dayX(counted) + DAY_GAP / 2;
+    for (let x = railFrom; x < railTo; x += DAY_GAP) {
+      const z0 = yellowZ(x, this.end) + side;
+      const z1 = yellowZ(x + DAY_GAP, this.end) + side;
+      const piece = this.box(Math.hypot(DAY_GAP, z1 - z0), 0.06, 0.08, rail, x + DAY_GAP / 2, railH, (z0 + z1) / 2);
+      piece.rotation.y = -Math.atan2(z1 - z0, DAY_GAP);
+    }
+    for (let d = 0; d <= counted; d += 10) {
+      const at = dayX(Math.max(1, d)) - (d === 0 ? DAY_GAP / 2 : 0);
+      this.box(0.06, railH, 0.06, stand, at, railH / 2, yellowZ(at, this.end) + side + 0.12);
+    }
   }
 
   private placeDot(mesh: THREE.InstancedMesh, index: number, day: number, r: number, grow: number) {
@@ -737,6 +915,17 @@ export class WalkScene {
   private buildSigns() {
     const post = lambert(0x3c4049);
     const back = lambert(INK);
+    /*
+     * Each block's boards are housed the way that street would put them up: a noticeboard in sandstone on oak posts
+     * at the university, a poster framed in brick red on black steel in Lyra, a slim aluminium panel at Chakra Labs,
+     * and a frame lit in pink neon on green iron posts for After hours. The yellow path's own signs stay ink.
+     */
+    const housings: Record<BlockId, { post: THREE.Material; back: THREE.Material }> = {
+      uni: { post: lambert(0x6b4a34), back: lambert(0xd9b98a) },
+      lyra: { post: lambert(0x1f2228), back: lambert(0x8e4733) },
+      chakra: { post: lambert(0x3a4654), back: lambert(0xb8c0c8, { emissive: 0x9fc7ff, emissiveIntensity: 0.08 }) },
+      after: { post: lambert(0x2f5a4c), back: new THREE.MeshBasicMaterial({ color: 0xff7fbf }) },
+    };
     // Until its words are painted on, a board shows a heading and a few lines of writing
     const written = (paper: string, heading: string, line: string) =>
       new THREE.MeshBasicMaterial({
@@ -767,8 +956,8 @@ export class WalkScene {
       const b: Board = {
         sign: s,
         group,
-        posts: [mesh(post), mesh(post)],
-        back: mesh(back),
+        posts: [mesh(s.block ? housings[s.block].post : post), mesh(s.block ? housings[s.block].post : post)],
+        back: mesh(s.block ? housings[s.block].back : back),
         face: mesh(faces[s.kind].clone()),
         tex: null,
         ratio: s.wide ? 1.13 : 1,
@@ -853,167 +1042,284 @@ export class WalkScene {
     b.face.position.set(-0.06, b.cy, 0);
   }
 
+  /*
+   * The buildings, from free model kits, set out block by block so walking into the next one is plain to see: the
+   * university in sandstone college ranges with tall arched windows, battlements and slate-roofed towers; Lyra in
+   * red-brick walk-ups with shopfronts and water towers; Chakra Labs in glass and concrete offices; After hours in
+   * painted terraces, each with its own gable to the street. Past the end of the street, on the run, it is a mix.
+   * Behind each block a second row of plainer, taller buildings; behind them the skyline.
+   */
   private buildCity() {
+    const kit = this.cityKit();
+    const paths = Object.values(CITY).flat();
+    void kit.load(paths).then(async () => {
+      const layout = this.cityLayout(kit);
+      layout.build(-45, this.lapFrom);
+      layout.avenue(20, this.lapFrom - 4);
+      layout.clockTower();
+      this.groundShade(-45, this.lapFrom);
+      for (const m of await kit.build()) this.scene.add(m);
+      this.lapCity = async (a, b, gap) => {
+        layout.build(a, b, gap);
+        layout.avenue(a + 2, b - 3, gap);
+        return kit.build();
+      };
+      this.cityLoaded = true;
+      this.lapReady?.();
+    });
+  }
+
+  /**
+   * Where a wall meets the ground the light can't get in: a soft dark band along the foot of each row of buildings,
+   * so they stand on the street instead of floating on it.
+   */
+  private groundShade(x0: number, x1: number) {
+    const fade = this.canvasTexture(16, (c) => {
+      const g = c.createLinearGradient(0, 0, 0, 16);
+      g.addColorStop(0, "rgba(20,16,28,0.55)");
+      g.addColorStop(1, "rgba(20,16,28,0)");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 16, 16);
+    });
+    fade.magFilter = THREE.LinearFilter;
+    const mat = new THREE.MeshBasicMaterial({ map: fade, transparent: true, depthWrite: false, fog: true });
+    for (const [face, out] of [[FACE_L, 1], [FACE_R, -1]] as const) {
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 1.6), mat);
+      band.rotation.x = -Math.PI / 2;
+      if (out < 0) band.rotation.z = Math.PI;
+      band.position.set((x0 + x1) / 2, 0.012, face + out * 0.8);
+      band.renderOrder = 1;
+      this.scene.add(band);
+    }
+  }
+
+  /** The kit the city is built from, with each block's colours and the windows that light at dusk. */
+  private cityKit() {
+    // Walls in the block's colour, and glass a deeper blue than the kit's so the windows read against them
+    const wall = (to: number) => ({
+      pack: "modular",
+      swaps: [
+        { at: [448, 384, 64, 128] as Swap["at"], to },
+        { at: [352, 256, 32, 128] as Swap["at"], to: 0x4b6286 },
+      ],
+    });
+    const palettes: Record<string, { pack: string; swaps: Swap[] }> = {
+      sandstone: wall(0xe9c891),
+      // The castle kit's walls in the college's sandstone, and its blue roofs in slate
+      college: { pack: "castle", swaps: [{ at: [384, 384, 128, 128], to: 0xe9c891 }, { at: [256, 256, 64, 128], to: 0x59606e }] },
+    };
+    for (const [i, c] of PASTELS.entries()) palettes[`pastel${i}`] = wall(c);
+    for (const [i, c] of CONCRETE.entries()) palettes[`office${i}`] = { pack: "commercial", swaps: [{ at: [0, 256, 64, 128], to: c }] };
+    return new Kit({
+      palettes,
+      windows: {
+        "city/modular": [[352, 256, 32, 128]],
+        "city/castle": [[32, 384, 32, 128]],
+        "city/commercial": [[320, 128, 64, 128]],
+        "city/kaykit": [[0, 128, 64, 128]],
+      },
+      made: (mat, path) => {
+        if (mat.emissiveMap) this.facades.push(mat);
+        // The leaves of each block's trees: deep green oaks, dark cypresses, bright palms
+        const leaf = LEAVES[path.split("/").pop()!.replace(".glb", "")];
+        if (leaf && /leaf|green/i.test(mat.name)) mat.color.setHex(leaf);
+        if (/wood|trunk/i.test(mat.name)) mat.color.setHex(0x7a5a3f);
+      },
+    });
+  }
+
+  private cityLayout(kit: Kit) {
     const rnd = rng(11);
     const kx = dayX(KAMAY_DAY);
     const open = (x: number) => x > kx - 11 && x < kx + 9; // the coast has no buildings
+    const pick = <T,>(list: T[]) => list[Math.floor(rnd() * list.length)];
+    const S = 5; // a modular cell: 5 m wide and deep, a 3.15 m storey
+    const STOREY = 0.63 * S;
+    const m = (n: string) => `city/modular/${n}.glb`;
 
-    // One facade texture: four by four windows with frames, glazing bars and sills. At night some are lit.
-    const lit: boolean[] = [];
-    const winRnd = rng(3);
-    for (let i = 0; i < 16; i++) lit.push(winRnd() < 0.55);
-    // Three kinds of wall: sash windows, pairs of tall terrace windows, and office strips
-    const windows = (glow: boolean, kind: number) =>
-      this.canvasTexture(128, (c) => {
-        c.fillStyle = glow ? "#000000" : "#e4e4e4";
-        c.fillRect(0, 0, 128, 128);
-        const panes = kind === 1 ? [[5, 5, 8, 21], [19, 5, 8, 21]] : kind === 2 ? [[3, 9, 26, 14]] : [[9, 7, 14, 18]];
-        for (let i = 0; i < 16; i++) {
-          const cx = (i % 4) * 32;
-          const cy = Math.floor(i / 4) * 32;
-          if (glow) {
-            c.fillStyle = "#ffffff";
-            if (lit[i]) for (const [x, y, w, h] of panes) c.fillRect(cx + x, cy + y, w, h);
+    /** Sets a whole model down with its left end at x and its front on the building line; returns its width. */
+    const drop = (path: string, x: number, left: boolean, front: number, scale: number, o: { palette?: string; shadow?: boolean; y?: number } = {}) => {
+      const b = kit.box(path);
+      const turn = left ? 0 : Math.PI;
+      const ox = left ? x - b.min.x * scale : x + b.max.x * scale;
+      const oz = left ? front - b.max.z * scale : front + b.max.z * scale;
+      kit.put(path, ox, (o.y ?? 0) - b.min.y * scale, oz, turn, scale, o);
+      return (b.max.x - b.min.x) * scale;
+    };
+
+    /** A building of modular cells: cols wide, floors high, two cells deep, its front on the building line. */
+    const cells = (x: number, left: boolean, front: number, cols: number, floors: number, palette: string, face: (col: number, floor: number) => string, roof: (put: (path: string, depth: number) => void) => void) => {
+      const turn = left ? 0 : Math.PI;
+      const out = left ? 1 : -1;
+      for (let c = 0; c < cols; c++) {
+        const cx = x + (c + 0.5) * S;
+        for (const depth of [0, 1]) {
+          const cz = front - out * (depth + 0.5) * S;
+          for (let f = 0; f < floors; f++) kit.put(depth ? m("building-block") : face(c, f), cx, f * STOREY, cz, turn, S, { palette, shadow: true });
+          roof((path, d) => kit.put(path, cx, floors * STOREY, front - out * (d + 0.5) * S, turn, S, { palette: path.includes("castle") ? "college" : palette, shadow: true }));
+        }
+      }
+      return cols * S;
+    };
+
+    const college = (x: number, left: boolean, front: number, room = 99) => {
+      const cols = Math.min(2 + Math.floor(rnd() * 2), Math.floor(room / S));
+      if (cols < 1) return 0;
+      const door = Math.floor(rnd() * cols);
+      return cells(
+        x, left, front, cols, 3, "sandstone",
+        (c, f) => (f === 0 ? (c === door ? m("building-steps-narrow-windows-round") : m("building-windows-sills-round")) : f === 1 ? m("building-windows-high-middle") : m("building-windows-high-top-round")),
+        (put) => [0, 1].forEach((d) => put("city/castle/tower-square-top.glb", d)),
+      );
+    };
+    const tower = (x: number, left: boolean, front: number, mids: number) => {
+      const w = 5.2;
+      const sc = w / 0.93;
+      const turn = left ? 0 : Math.PI;
+      const cx = x + w / 2;
+      const cz = front - (left ? 1 : -1) * (w / 2);
+      let y = 0;
+      const stack = (n: string, h: number) => {
+        kit.put(`city/castle/${n}.glb`, cx, y, cz, turn, sc, { palette: "college", shadow: true });
+        y += h * sc;
+      };
+      stack("tower-square-base", 1.01);
+      for (let i = 0; i < mids; i++) stack(i % 2 ? "tower-square-mid" : "tower-square-mid-windows", 1.01);
+      stack("tower-square-top", 0.3);
+      y -= 0.3 * sc;
+      stack("tower-square-top-roof-high", 1.35);
+      return { w, top: y, cx, cz, sc };
+    };
+    const terrace = (x: number, left: boolean, front: number) => {
+      const cols = rnd() < 0.6 ? 1 : 2;
+      const palette = `pastel${Math.floor(rnd() * PASTELS.length)}`;
+      const ground = pick(["building-door-window", "building-window-door-window-round", "building-window-awnings", "building-steps-narrow-windows-round"]);
+      const upper = pick(["building-window-balcony", "building-windows-round", "building-windows-sills"]);
+      return cells(x, left, front, cols, 2, palette, (c, f) => m(f === 0 ? (c === 0 ? ground : "building-window-large") : upper), (put) => {
+        put(m("roof-gable"), 0);
+        put(m("roof-gable"), 1);
+      });
+    };
+    const KAY = ["A", "B", "C", "D", "E", "F", "G", "H"].map((n) => `city/kaykit/building_${n}_withoutBase.gltf`);
+    const walkUp = (x: number, left: boolean, front: number) => drop(pick(KAY), x, left, front, 6.2, { shadow: true });
+    const OFFICE = "abcdefghiklmn".split("").map((n) => `city/commercial/building-${n}.glb`);
+    const TALL = "abcde".split("").map((n) => `city/commercial/building-skyscraper-${n}.glb`);
+    // Chakra Labs' street: low offices with glass towers among them
+    const office = (x: number, left: boolean, front: number) =>
+      rnd() < 0.35
+        ? drop(pick(TALL), x, left, front, 6.4, { shadow: true, palette: `office${Math.floor(rnd() * CONCRETE.length)}` })
+        : drop(pick(OFFICE), x, left, front + (left ? -1 : 1) * rnd() * 0.6, 8.6, { shadow: true, palette: `office${Math.floor(rnd() * CONCRETE.length)}` });
+    const LOW = "abcdefghijklm".split("").map((n) => `city/commercial/low-detail-building-${n}.glb`).concat(["a", "b"].map((n) => `city/commercial/low-detail-building-wide-${n}.glb`));
+
+    type Theme = { near: (x: number, left: boolean, front: number, room?: number) => number; back: () => [string, number]; trees: { verge: string[]; footpath: string[] } };
+    const n = (t: string) => `city/nature/${t}.glb`;
+    const themes: Record<BlockId | "street", Theme> = {
+      uni: { near: college, back: () => [pick(LOW), 6.5], trees: { verge: [n("tree_oak"), n("tree_default")], footpath: [n("tree_oak"), n("tree_detailed")] } },
+      lyra: { near: walkUp, back: () => [pick(LOW), 8], trees: { verge: [n("tree_fat"), n("tree_detailed")], footpath: [n("tree_detailed"), n("tree_plateau")] } },
+      chakra: { near: office, back: () => (rnd() < 0.55 ? [pick(TALL), 7] : [pick(LOW), 11]), trees: { verge: [n("tree_cone"), n("tree_pineTallA")], footpath: [n("tree_cone"), n("tree_pineTallA")] } },
+      after: { near: terrace, back: () => [pick(LOW), 6], trees: { verge: [n("tree_palmTall"), n("tree_palmDetailedTall")], footpath: [n("tree_palmTall"), n("tree_palmDetailedTall"), n("tree_oak")] } },
+      street: {
+        near: (x, l, f) => pick([walkUp, office, terrace])(x, l, f),
+        back: () => [pick(LOW), 9],
+        trees: { verge: [n("tree_default"), n("tree_oak"), n("tree_palmTall")], footpath: [n("tree_default"), n("tree_detailed"), n("tree_cone")] },
+      },
+    };
+    const corners = (["lyra", "chakra"] as const).map((id) => blockStart(id));
+    const themeAt = (x: number): Theme => {
+      if (x >= this.end - 15) return themes.street;
+      for (const id of ["after", "chakra", "lyra"] as const) if (x >= blockStart(id)) return themes[id];
+      return themes.uni;
+    };
+    const TOWER = { x: 27, w: 5.2 };
+    const blocked = (x: number, w: number, left: boolean, gap?: [number, number]) =>
+      (left ? open(x + w / 2) : x + w > CROSSING.from - 1 && x < CROSSING.to + 1) ||
+      (!!gap && !left && x + w > gap[0] && x < gap[1]) ||
+      // A lane at each corner where one block ends and the next begins
+      corners.some((c) => x + w > c - 3 && x < c + 3) ||
+      (left && x + w > TOWER.x - TOWER.w / 2 - 0.5 && x < TOWER.x + TOWER.w / 2 + 0.5);
+
+    const build = (xa: number, xb: number, gap?: [number, number]) => {
+      // The two rows that face the street, his side and across the road
+      for (const [left, front] of [[true, FACE_L], [false, FACE_R]] as const) {
+        for (let x = xa; x < xb; ) {
+          const th = themeAt(x + 3);
+          // Measure first, by laying it out in a scratch kit? Cheaper: try it, and undo if it overruns
+          const room = Math.min(xb, ...corners.filter((c) => c - 3 > x).map((c) => c - 3));
+          // The university's ranges are cut to fit what room is left; the others are whole models, so they wait
+          const est = th === themes.uni ? S : th === themes.after ? 10 : th === themes.chakra ? 18 : 13;
+          const until = left && x < TOWER.x ? Math.min(room, TOWER.x - TOWER.w / 2 - 0.5) : room;
+          if (blocked(x, Math.min(est, 6), left, gap) || x + est > until + (th === themes.uni ? 0 : 6)) {
+            x += 1;
             continue;
           }
-          c.fillStyle = "#cdcdcd"; // the line of each floor
-          c.fillRect(0, cy, 128, 1);
-          for (const [x, y, w, h] of panes) {
-            c.fillStyle = "#ffffff";
-            c.fillRect(cx + x - 2, cy + y - 2, w + 4, h + 4);
-            c.fillStyle = "#4d5b73";
-            c.fillRect(cx + x, cy + y, w, h);
-            c.fillStyle = "#6f819d"; // sky in the top of the pane
-            c.fillRect(cx + x, cy + y, w, Math.ceil(h * 0.28));
-            c.fillStyle = "#ffffff";
-            if (kind === 2) for (let m = 8; m < w; m += 9) c.fillRect(cx + x + m, cy + y, 1, h);
-            else {
-              c.fillRect(cx + x + Math.floor(w / 2) - 1, cy + y, 2, h);
-              c.fillRect(cx + x, cy + y + Math.floor(h / 2), w, 1);
-            }
-            c.fillStyle = "#a6a6a6";
-            c.fillRect(cx + x - 3, cy + y + h + 2, w + 6, 2);
+          const w = th === themes.uni && rnd() < 0.22 && !(left && Math.abs(x - TOWER.x) < 14) ? tower(x, left, front, 2 + Math.floor(rnd() * 2)).w : th.near(x, left, front, until - x);
+          if (w <= 0) {
+            x += 1;
+            continue;
           }
+          x += w + (rnd() < 0.3 ? 2.5 + rnd() * 3 : 0.3);
         }
-      });
-    const maps = [0, 1, 2].map((kind) => ({ map: windows(false, kind), glow: windows(true, kind) }));
-    const walls = [0xbd6b4c, 0xe0c08e, 0x9db0c4, 0xe9e1d0, 0x8a94a3, 0xcf9a72, 0xd9d3c6].map((wall, i) =>
-      lambert(wall, { map: maps[i % 3].map, emissive: 0xffcf6a, emissiveMap: maps[i % 3].glow, emissiveIntensity: 0 }),
-    );
-    this.facades = [...walls];
-    // Street level: shopfronts with awnings, lit from inside at night
-    const shop = lambert(0x2c3440, { emissive: 0xffc97a, emissiveIntensity: 0 });
-    this.shopMat = shop;
-    const fascia = lambert(0xece6d6);
-    const door = lambert(0x6b4a34);
-    const names = ["KEBABS", "NEWSAGENCY", "CHEMIST", "BAKERY", "PHO", "ESPRESSO", "BOTTLE SHOP", "FRUIT & VEG", "BARBER", "THAI", "LAUNDRY", "BOOKS"].map(
-      (t) => this.lettering(t, "#ece6d6", "#1b1c22"),
-    );
-    const awnings = [0xb8402e, 0x2f6f5f, 0x2f4f8f, 0xd99a2b, 0xefe9da].map((c) => lambert(c));
-    const plant = lambert(0x8d9099);
-    const tank = lambert(0x8a6a4a);
-    const roof = lambert(0x5b5f6a);
-
-    const rows = [
-      { z: KERB - 13.4, w: [5, 9], h: [5.2, 10.4] },
-      { z: KERB - 25.4, w: [7, 12], h: [10.4, 20.8] },
-      { z: PAVE + 6.5, w: [5, 9], h: [5.2, 10.4] }, // his side of the street
-    ];
-    const build = (xa: number, xb: number, gap?: [number, number]) => {
-    for (const [ri, row] of rows.entries()) {
+      }
+      // The taller, plainer row behind, across the road
       for (let x = xa; x < xb; ) {
-        const w = Math.round(lerp(row.w[0], row.w[1], rnd()) / 2.2) * 2.2;
-        const h = Math.round(lerp(row.h[0], row.h[1], rnd()) / 2.6) * 2.6;
-        if (x + w > xb) break;
-        const left = row.z < 0;
-        const skip =
-          (left ? open(x + w / 2) : x + w > CROSSING.from - 1 && x < CROSSING.to + 1) || (!!gap && !left && x + w > gap[0] && x < gap[1]);
-        const d = 6.6;
-        if (!skip) {
-          const geo = new THREE.BoxGeometry(w, h, d);
-          // Tile the windows across each wall; the roof takes a plain corner of the texture
-          const uv = geo.attributes.uv;
-          for (let i = 0; i < uv.count; i++) {
-            const face = Math.floor(i / 4); // +x, -x, +y, -y, +z, -z
-            if (face === 2 || face === 3) uv.setXY(i, 0.01, 0.99);
-            else uv.setXY(i, (uv.getX(i) * (face < 2 ? d : w)) / 8.8, (uv.getY(i) * h) / 10.4);
-          }
-          const m = new THREE.Mesh(geo, walls[Math.floor(rnd() * walls.length)]);
-          const z = row.z + (left ? -1 : 1) * rnd() * 1.5;
-          m.position.set(x + w / 2, h / 2, z);
-          m.castShadow = left && ri === 0; // the row the sun is behind
-          this.add(m);
-          const cx = x + w / 2;
-          this.box(w + 0.3, 0.3, d + 0.3, roof, cx, h + 0.15, z);
-          if (ri !== 1) this.box(w + 0.14, 0.34, d + 0.14, fascia, cx, h - 0.4, z); // a cornice under the roof line
-          if (rnd() < 0.55) this.box(1.3, 0.7, 1, plant, cx + (rnd() - 0.5) * (w - 2.4), h + 0.65, z + (rnd() - 0.5) * 3);
-          if (rnd() < 0.25) this.box(1.3, 1.5, 1.3, tank, cx + (rnd() - 0.5) * (w - 2.4), h + 1.05, z + (rnd() - 0.5) * 3);
-          if (ri !== 1) {
-            // the wall that faces the street
-            const out = left ? 1 : -1;
-            const face = z + out * (d / 2);
-            this.box(w - 0.5, 2.5, 0.16, shop, cx, 1.35, face + out * 0.06);
-            this.box(w, 0.5, 0.24, fascia, cx, 2.9, face + out * 0.1);
-            this.box(w - 0.3, 0.14, 1.2, awnings[Math.floor(rnd() * awnings.length)], cx, 2.56, face + out * 0.7).castShadow = true;
-            this.box(0.95, 2.1, 0.06, door, x + 0.9 + rnd() * (w - 1.8), 1.05, face + out * 0.16);
-            const name = names[Math.floor(rnd() * names.length)];
-            if (w > name.aspect * 0.36 + 0.8) {
-              const label = new THREE.Mesh(new THREE.PlaneGeometry(name.aspect * 0.36, 0.36), name.mat);
-              label.position.set(cx, 2.9, face + out * 0.225);
-              if (out < 0) label.rotation.y = Math.PI;
-              this.add(label);
-            }
-          }
-        }
-        x += w + (rnd() < 0.3 ? 2.5 + rnd() * 3 : 0.4);
+        const [path, sc] = themeAt(x + 3).back();
+        const b = kit.box(path);
+        const w = (b.max.x - b.min.x) * sc;
+        if (!open(x + w / 2)) drop(path, x, true, FACE_L - 12 - rnd() * 3, sc);
+        x += w + 0.6 + rnd() * 2.5;
       }
-    }
     };
-    build(-45, this.lapFrom);
 
-    // Street trees: on the far verge, and along the right of the footpath, so he walks up an avenue
-    const soil = lambert(0x5a4636);
-    // Three of each kind are sculpted; each tree in the street is one of them, turned and scaled a little
-    const grown = new Map<number, THREE.BufferGeometry>();
-    const grow = (kind: number, x: number, z: number) => {
-      const j = rnd();
-      const k = kind === 0 ? rnd() : j * 7.3;
-      const variant = kind * 3 + Math.floor(j * 3);
-      let geo = grown.get(variant);
-      if (!geo) {
-        geo = tree(kind, 1 + Math.floor(j * 3));
-        grown.set(variant, geo);
-      }
-      const m = new THREE.Mesh(geo, this.voxMat);
-      m.position.set(x, 0, z);
-      m.rotation.y = Math.floor(k * 4) * (Math.PI / 2);
-      m.scale.setScalar(0.92 + ((k * 13) % 1) * 0.2);
-      m.castShadow = true;
-      this.add(m);
-    };
-    const kinds = { verge: [0, 2, 3, 1, 0, 2, 4], footpath: [0, 1, 0, 5, 3, 1, 4, 2] };
     const avenue = (xa: number, xb: number, gap?: [number, number]) => {
-    for (const z of [KERB - 7.7, PAVE - 1.1]) {
-      for (let x = xa + (z < 0 ? 0 : 6); x < xb; ) {
-        const list = z < 0 ? kinds.verge : kinds.footpath;
-        const kind = list[Math.floor(rnd() * list.length)];
-        // No tree stands in front of, or under, a billboard on that side
-        const boarded = z > 0 && signs.some((s) => s.side > 0 && x > s.x - 7.5 && x < s.x + (s.lane === 1 || s.far ? 6.5 : 2.5));
-        const cleared = !!gap && z > 0 && x > gap[0] - 2 && x < gap[1] + 2; // nothing between him and a landmark
-        if (!boarded && !cleared && (z < 0 || x < CROSSING.from - 2 || x > CROSSING.to + 2)) {
-          if (z > 0 && kind !== 5) this.slab(x - 0.7, x + 0.7, z - 0.7, z + 0.7, 0.004, soil);
-          grow(kind, x, z);
+      for (const z of [KERB - 7.4, PAVE - 1.1]) {
+        for (let x = xa + (z < 0 ? 0 : 6); x < xb; ) {
+          const t = themeAt(x).trees;
+          const path = pick(z < 0 ? t.verge : t.footpath);
+          // No tree stands in front of, or under, a billboard on that side
+          const boarded = z > 0 && signs.some((s) => s.side > 0 && x > s.x - 7.5 && x < s.x + (s.lane === 1 || s.far ? 6.5 : 2.5));
+          const cleared = !!gap && z > 0 && x > gap[0] - 2 && x < gap[1] + 2; // nothing between him and a landmark
+          if (!boarded && !cleared && (z < 0 || x < CROSSING.from - 2 || x > CROSSING.to + 2)) {
+            const palm = path.includes("palm");
+            // Street trees a little taller than the lamps: about 6 m, the palms 7 m
+            const sc = (palm ? 4.8 : path.includes("cone") || path.includes("pine") ? 4 : 4.2) * (0.9 + rnd() * 0.2);
+            kit.put(path, x, 0, z, Math.floor(rnd() * 4) * (Math.PI / 2), sc, { shadow: true });
+            if (z > 0) kit.put("city/kaykit/bush.gltf", x + 0.9, 0, z + 0.4, rnd() * 6, 3.2);
+          }
+          x += 6 + rnd() * 6;
         }
-        x += 6 + rnd() * 6;
       }
-    }
     };
-    avenue(20, this.lapFrom - 4);
-    this.lapCity = (a, b, gap) => {
-      build(a, b, gap);
-      avenue(a + 2, b - 3, gap);
+
+    // The university's clock tower: the one building of the block that stands taller than the rest
+    const clockTower = () => {
+      const t = tower(TOWER.x - TOWER.w / 2, true, FACE_L, 4);
+      const clock = new THREE.MeshBasicMaterial({
+        map: this.canvasTexture(32, (c) => {
+          c.fillStyle = "#e9c891";
+          c.fillRect(0, 0, 32, 32);
+          c.fillStyle = "#f6f1e2";
+          c.beginPath();
+          c.arc(16, 16, 14, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = "#1b1c22";
+          c.fillRect(15, 6, 2, 11);
+          c.fillRect(15, 15, 8, 2);
+        }),
+      });
+      // On the faces he walks towards and past, just under the battlements
+      const y = t.top - 1.35 * t.sc - 0.3 * t.sc - 0.45 * t.sc;
+      const half = (0.93 * t.sc) / 2 + 0.03;
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), clock);
+      front.position.set(t.cx, y, t.cz + half);
+      const side = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), clock);
+      side.position.set(t.cx - half, y, t.cz);
+      side.rotation.y = -Math.PI / 2;
+      this.scene.add(front, side);
     };
+
+    return { build, avenue, clockTower };
   }
+
 
   /** A far skyline that stays on the horizon as he walks: the city he is walking towards, with Sydney Tower. */
   private buildSkyline() {
@@ -1043,7 +1349,9 @@ export class WalkScene {
     const benches = (xa: number, xb: number) => {
     for (let x = xa; x < xb; x += 19) {
       if (x > CROSSING.from - 3 && x < CROSSING.to + 4) continue;
-      const z = PAVE + 1.3;
+      const z = PAVE - 0.35;
+      // Not in front of a board standing on his right
+      if (signs.some((s) => s.side > 0 && Math.abs(s.x - x) < 4.5)) continue;
       this.box(1.7, 0.07, 0.46, wood, x, 0.46, z).castShadow = true;
       this.box(1.7, 0.4, 0.07, wood, x, 0.78, z + 0.22).castShadow = true;
       for (const dx of [-0.7, 0.7]) this.box(0.07, 0.46, 0.4, metal, x + dx, 0.23, z);
@@ -1061,9 +1369,9 @@ export class WalkScene {
         this.box(0.18, 0.08, 0.18, cap, x, 0.89, z);
       }
     }
-    // On the far side, the green walking figure
-    const go = new THREE.MeshBasicMaterial({ color: 0x35d06a });
-    const stop = lambert(0x4a1f1c);
+    // On the far side, the walking signal: red as he comes up the block, green as he reaches the kerb
+    const go = this.signalGo;
+    const stop = this.signalStop;
     const housing = lambert(INK);
     // The one on his right stands close in, clear of the sign that introduces the yellow path
     for (const z of [-3.4, LANE + 0.9]) {
@@ -1118,8 +1426,8 @@ export class WalkScene {
       this.box(0.06, 2.1, 1.3, white, kx + dx, 1.75, z - 0.72);
     }
     const rock = new THREE.DodecahedronGeometry(1, 0);
-    const sand = lambert(0xd9b77e, { flatShading: true });
-    const scrub = lambert(0x4f9a56, { flatShading: true });
+    const sand = lambert(0xd9b77e);
+    const scrub = lambert(0x4f9a56);
     const headland = (x: number, z: number, sx: number, sy: number, sz: number, turn: number) => {
       const a = new THREE.Mesh(rock, sand);
       a.scale.set(sx, sy, sz);
@@ -1183,6 +1491,41 @@ export class WalkScene {
       });
     }
     return car;
+  }
+
+  /**
+   * A Sydney street sign at the corner where each block of the street starts: white lettering on a blue blade, on a
+   * post at the kerb, turned to face him so the name can be read as he walks up to it.
+   */
+  private buildStreetSigns() {
+    const post = lambert(0x4d525c);
+    const rim = lambert(0xf4f6f8);
+    const H = 0.42;
+    for (const b of BLOCKS) {
+      let x = blockStart(b.id);
+      // It stands across the path from the block's first board, so it never hides the board's words. Past the
+      // crossing the right is the challenge path's, so there it keeps to the left
+      const first = signs.find((s) => s.block === b.id)!;
+      const right = first.side < 0 && x < FORK.from;
+      if (!right) {
+        // Not where a lamp stands: they come every 14 metres from 19 metres back
+        const lamp = (((x + 19) % 14) + 14) % 14;
+        if (lamp < 2) x += 2 - lamp;
+        else if (lamp > 12) x -= lamp - 12;
+      }
+      const z = right ? 3.4 : KERB + 0.55;
+      this.box(0.22, 0.24, 0.22, post, x, 0.12, z);
+      this.box(0.1, 3.4, 0.1, post, x, 1.7, z).castShadow = true;
+      const { mat, aspect } = this.lettering(b.street.toUpperCase(), "#1c4f9c", "#ffffff");
+      const w = H * aspect;
+      // The blade hangs off the post away from the path, with a white rim round it: on the left out over the road
+      const cz = right ? z + 0.08 + w / 2 : z - 0.08 - w / 2;
+      this.box(0.06, H + 0.08, w + 0.08, rim, x, 3.15, cz).castShadow = true;
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat);
+      face.rotation.y = -Math.PI / 2;
+      face.position.set(x - 0.035, 3.15, cz);
+      this.add(face);
+    }
   }
 
   /** Street lamps, the car that comes past at the thesis sign, and the traffic coming the other way. */
@@ -1308,13 +1651,22 @@ export class WalkScene {
     this.lap = g;
     this.lapGround(a, b);
     this.lapPath(a, b);
-    this.lapCity(a, b, gap);
     this.lapBenches(a + 9, b - 4);
     this.lapLamps(a + 4, b - 3);
     this.lap = null;
     const twin = g.clone();
     this.scene.add(g, twin);
     this.laps = [g, twin];
+    // Its buildings come from the city's kit, so they join both laps once it has loaded
+    const fill = () =>
+      void this.lapCity(a, b, gap).then((parts) => {
+        for (const p of parts) {
+          g.add(p);
+          twin.add(p.clone());
+        }
+      });
+    if (this.cityLoaded) fill();
+    else this.lapReady = fill;
     this.marks = buildLandmarks({ half: (MARK.to - MARK.from) / 2, z0: PAVE + 2.6, far: 60, voxMat: this.voxMat });
     for (const m of this.marks) {
       m.visible = false;
@@ -1715,103 +2067,6 @@ export class WalkScene {
     r.tex.needsUpdate = true;
   }
 
-  /** Puddles on the career road. He can jump them; if he doesn't, they splash. */
-  private buildPuddles() {
-    const water = lambert(0x4f9fd8);
-    const shine = lambert(0xa8d8f5);
-    for (const x of PUDDLES) {
-      if (x > this.end - 30) continue;
-      this.slab(x - 0.85, x + 0.85, -0.4, 0.4, 0.02, water);
-      this.slab(x - 0.5, x + 0.5, -0.58, 0.58, 0.02, water);
-      this.slab(x - 0.45, x + 0.15, -0.28, -0.14, 0.023, shine);
-    }
-    const rnd = rng(23);
-    const N = 14;
-    this.drops = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0x9fd0f5 }), N);
-    this.drops.frustumCulled = false;
-    this.drops.visible = false;
-    for (let i = 0; i < N; i++) this.dropSeeds.push([1.5 + rnd() * 5, 2.6 + rnd() * 2.6, (rnd() - 0.5) * 5.5]);
-    this.add(this.drops);
-  }
-
-  /** A coffee cart facing up the street, with someone behind the counter and steam off the machine. */
-  private buildCoffee() {
-    if (COFFEE_X > this.end - 30) return;
-    const g = new THREE.Group();
-    g.position.set(COFFEE_X, 0, 3);
-    this.add(g);
-    const part = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
-      const m = this.box(w, h, d, mat, x, y, z, g);
-      m.castShadow = true;
-      return m;
-    };
-    const dark = lambert(0x1f2228);
-    const stripes = lambert(0xffffff, {
-      map: this.canvasTexture(16, (c) => {
-        c.fillStyle = "#f4f1e8";
-        c.fillRect(0, 0, 16, 16);
-        c.fillStyle = "#c8452f";
-        c.fillRect(0, 0, 16, 8);
-      }),
-    });
-    stripes.map!.repeat.set(1, 5);
-    stripes.map!.rotation = Math.PI / 2;
-    part(1, 0.86, 1.7, lambert(0xc8452f), 0, 0.6, 0);
-    part(1.12, 0.06, 1.82, lambert(0xb58a55), 0, 1.06, 0);
-    for (const z of [-0.6, 0.6]) part(0.34, 0.34, 0.12, dark, 0.25, 0.17, z);
-    part(0.3, 0.36, 0.44, lambert(0xc9ccd4), 0.15, 1.27, -0.5);
-    for (const z of [0.2, 0.42]) part(0.1, 0.13, 0.1, lambert(0xf4f1e8), -0.3, 1.155, z);
-    for (const x of [-0.48, 0.48]) for (const z of [-0.84, 0.84]) part(0.06, 1.36, 0.06, dark, x, 1.77, z);
-    part(1.5, 0.1, 2.04, stripes, -0.12, 2.5, 0);
-    part(0.06, 0.24, 2.04, stripes, -0.86, 2.36, 0);
-    const name = this.lettering("COFFEE", "#f4f1e8", "#202020");
-    this.facing(1.3, 1.3 / name.aspect, name.mat, -0.51, 0.62, 0, g);
-    const steam = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    for (let i = 0; i < 3; i++) this.steam.push(this.box(0.1, 0.1, 0.1, steam, 0.15, 1.5, -0.5, g));
-
-    const barista = new Figure({ top: 0x2b2b33, sleeves: "short", bottom: 0x3a3f4a, legs: "long", shoes: 0x1d1d22, cap: 0xc8452f }, this.voxMat);
-    barista.pose(0, 0, STEP / 2);
-    barista.root.position.set(0.85, 0, 0.1);
-    barista.root.rotation.y = Math.PI;
-    g.add(barista.root);
-  }
-
-  /** Someone out with a dog, going his way at an ordinary pace. The dog has opinions about being passed. */
-  private buildDogWalker() {
-    if (DOG_X > this.end - 30) return;
-    const group = new THREE.Group();
-    const fig = new Figure({ top: 0xd9a441, sleeves: "long", bottom: 0x3a4a6b, legs: "long", shoes: 0xe9e6dc }, this.voxMat);
-    group.add(fig.root);
-    const dog = new THREE.Group();
-    dog.position.set(1.05, 0, -0.5);
-    group.add(dog);
-    const coat = lambert(0xa9713a);
-    const dark = lambert(0x3a2a1c);
-    const part = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = dog) => {
-      const m = this.box(w, h, d, mat, x, y, z, parent);
-      m.castShadow = true;
-      return m;
-    };
-    part(0.5, 0.2, 0.2, coat, 0, 0.34, 0);
-    part(0.2, 0.2, 0.2, coat, 0.3, 0.47, 0);
-    part(0.1, 0.08, 0.1, dark, 0.44, 0.43, 0);
-    for (const z of [0.075, -0.075]) part(0.05, 0.1, 0.05, dark, 0.26, 0.6, z);
-    for (const x of [0.18, -0.18]) for (const z of [0.07, -0.07]) part(0.06, 0.25, 0.06, coat, x, 0.125, z);
-    const tail = new THREE.Group();
-    tail.position.set(-0.25, 0.42, 0);
-    dog.add(tail);
-    part(0.05, 0.24, 0.05, coat, -0.03, 0.11, 0, tail);
-    // The lead, from his hand to its collar
-    const from = new THREE.Vector3(0.1, 0.8, -0.3);
-    const to = new THREE.Vector3(1.25, 0.5, -0.5);
-    const lead = this.box(from.distanceTo(to), 0.02, 0.02, dark, 0, 0, 0, group);
-    lead.position.copy(from).add(to).multiplyScalar(0.5);
-    lead.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), to.clone().sub(from).normalize());
-    group.position.set(DOG_X, 0, -2.3);
-    this.add(group);
-    this.walker = { fig, group, dog, tail, x: DOG_X, spinAt: -1e9 };
-  }
-
   /** The things on the street that answer to him going past. */
   private streetLife(f: Frame, prev: number) {
     const { x, now } = f;
@@ -1829,43 +2084,6 @@ export class WalkScene {
       r.flash.visible = on && (p < 0.35 || p > 0.55);
       r.light.intensity = on ? 90 * (1 - p) : 0;
     }
-
-    // Straight through a puddle, with both feet on the ground
-    const air = (now - f.jumpAt) / 1000;
-    if (!(air > 0.04 && air < 0.46) && f.pace > 1) {
-      for (const px of PUDDLES) if (px < this.end - 30 && (prev - px) * (x - px) < 0) this.splash = { at: now, x: px };
-    }
-    const t = (now - this.splash.at) / 1000;
-    this.drops.visible = t >= 0 && t < 0.75;
-    if (this.drops.visible) {
-      this.dropSeeds.forEach(([vx, vy, vz], i) => {
-        this.m4.compose(this.v.set(this.splash.x + vx * t, Math.max(0.03, 0.05 + vy * t - 7 * t * t), vz * t), this.q.identity(), this.v2.setScalar(1));
-        this.drops.setMatrixAt(i, this.m4);
-      });
-      this.drops.instanceMatrix.needsUpdate = true;
-    }
-
-    const still = this.opts.reducedMotion;
-    this.steam.forEach((m, i) => {
-      const u = still ? i / 3 : (this.worldNow * 0.0006 + i / 3) % 1;
-      m.position.y = 1.5 + u * 0.55;
-      m.scale.setScalar(1 - u * 0.7);
-    });
-
-    const w = this.walker;
-    if (w) {
-      if (Math.abs(x - w.x) > 90) w.x = DOG_X;
-      else if (!still) w.x += 1.3 * this.pace * f.dt;
-      w.group.visible = Math.abs(x - w.x) < 95;
-      w.group.position.x = w.x;
-      w.fig.pose(still ? 0.6 : this.worldNow * 0.0062, 1, STEP / 2);
-      w.tail.rotation.x = still ? 0.3 : Math.sin(this.worldNow * 0.02) * 0.6;
-      // Passed at speed, the dog goes round twice
-      if (prev < w.x && x >= w.x && f.pace > 8) w.spinAt = now;
-      const p = clamp((now - w.spinAt) / 850, 0, 1);
-      w.dog.rotation.y = p < 1 ? Math.PI * 4 * p * (2 - p) : 0;
-      w.dog.position.y = Math.sin(Math.PI * p) * 0.4;
-    }
   }
 
   /* Each frame ----------------------------------------------------- */
@@ -1875,10 +2093,11 @@ export class WalkScene {
     this.height = height;
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
-    const px = width < 640 ? 1 : 2; // a phone already has few pixels across
+    // About 400 art pixels tall, so the pixels are the same size on a laptop and a big screen. A phone already has
+    // few pixels across, and the boards have to stay readable on it.
+    const px = width < 640 ? 1 : clamp(Math.round(height / 420), 2, 3);
     this.pixelPass.setPixelSize(px);
     this.ditherPass.uniforms.pixelSize.value = px;
-    this.slowPass.uniforms.aspect.value = width / height;
 
     this.narrow = width < 640;
     const aspect = width / height;
@@ -1940,7 +2159,7 @@ export class WalkScene {
       }
     }
     this.see += (see - this.see) * Math.min(1, f.dt * 2.2);
-    this.slowTime(f);
+    this.worldNow += f.dt * 1000;
     // On the run the two outer lanes slide out from under the path, and what is on the lanes is set out ahead
     this.lanesOut += (f.game - this.lanesOut) * Math.min(1, f.dt * 5);
     this.sideLanes.visible = this.lanesOut > 0.01;
@@ -1997,8 +2216,8 @@ export class WalkScene {
       camera.updateProjectionMatrix();
       // The fog draws back too, so what is coming can be seen in time
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = 30 + 25 * this.rush;
-      fog.far = 115 + 60 * this.rush;
+      fog.near = 40 + 25 * this.rush;
+      fog.far = 150 + 60 * this.rush;
       this.halfView = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     }
     // The camera has weight: it starts close behind him and draws back as the page opens, and at speed he pulls
@@ -2029,7 +2248,12 @@ export class WalkScene {
     // The page opens just before sunrise, with light enough to read by, and is in full morning a little way up the
     // street. On the run past the pad the day goes round, quickly, as he goes
     const ran = x - this.end - RUN.start;
-    this.setNight(ran > 0 ? NIGHT.run * nightAt(ran) : NIGHT.first * (1 - smooth(NIGHT.out0, NIGHT.out1, x)));
+    const tone = this.toneAt(ran > 0 ? Infinity : x);
+    this.setNight(ran > 0 ? NIGHT.run * nightAt(ran) : Math.max(NIGHT.first * (1 - smooth(NIGHT.out0, NIGHT.out1, x)), tone.dusk));
+    const g = this.gradePass.uniforms;
+    (g.high.value as THREE.Vector3).set(...tone.high);
+    (g.shadow.value as THREE.Vector3).set(...tone.shadow);
+    g.sat.value = tone.sat;
 
     // A board he has passed takes its words with it: beside the path it drops into the ground, over the path it lifts away
     for (const b of this.boards) {
@@ -2150,6 +2374,23 @@ export class WalkScene {
       // When he turns to walk back they turn with him, one a beat after another
       c.back += ((withMe ? this.backTo : 0) - c.back) * Math.min(1, f.dt * (8.5 - c.k * 1.3));
       r.rotation.y = Math.PI * c.back * c.back * (3 - 2 * c.back);
+      // Left at the kerb, they wave him across, one a beat after another
+      if (!withMe && x > CREW.to) c.fig.wave(now / 1000 + c.k * 0.4, smooth(CREW.to + 0.3, CREW.to + 1.6, x - c.k * 0.15) * (1 - smooth(CREW.to + 14, CREW.to + 18, x)));
+    }
+
+    // The people on the footpath stand about while he is near enough to see them
+    for (const l of this.locals) {
+      const seen = l.x > x - 12 && l.x < x + 70;
+      l.fig.root.visible = seen;
+      if (seen) l.fig.pose(0, 0, STEP / 2);
+    }
+
+    // The walking signal across the road changes as he reaches the kerb
+    const green = x > CROSSING.from - 3.5;
+    if (green !== this.signalOn) {
+      this.signalOn = green;
+      this.signalGo.color.setHex(green ? 0x35d06a : 0x1d3a26);
+      this.signalStop.color.setHex(green ? 0x4a1f1c : 0xff4a3a);
     }
 
     // The car comes past from behind in the far lane and its taillights pull away up the road.
@@ -2166,12 +2407,12 @@ export class WalkScene {
         // One driver ends up just ahead of him in the next lane, where he can see it, and cannot get away:
         // it stays there for as long as he keeps to a walk
         const v = walking ? clamp(f.pace + 2.5 * (PACE_AT - c.rel), WALK_SPEED - 10, WALK_SPEED + 14) : WALK_SPEED;
-        if (!this.opts.reducedMotion) c.rel = wrap(c.rel + (v * this.pace - this.vel) * f.dt);
+        if (!this.opts.reducedMotion) c.rel = wrap(c.rel + (v - this.vel) * f.dt);
         rel = this.convoy = c.rel;
         this.bang.visible = walking && !f.game && Math.abs(c.rel - PACE_AT) < 3 && x > NIGHT.traffic;
         this.bang.position.y = 2.7 + 0.09 * Math.sin(this.worldNow * 0.012);
       } else if (c.along) rel = this.convoy + c.rel;
-      else if (!this.opts.reducedMotion) rel = c.rel = wrap(c.rel - (WALK_SPEED * 0.8 * this.pace + this.vel) * f.dt);
+      else if (!this.opts.reducedMotion) rel = c.rel = wrap(c.rel - (WALK_SPEED * 0.8 + this.vel) * f.dt);
       c.car.position.x = x + rel;
       c.car.visible = !c.along || x > NIGHT.traffic;
     }
@@ -2197,6 +2438,36 @@ export class WalkScene {
   /** A sky colour for how much night is left: night, then sunrise, then morning. */
   private skyAt(keys: THREE.Color[], n: number) {
     return n > 0.5 ? this.tmp.copy(keys[1]).lerp(keys[2], n * 2 - 1) : this.tmp.copy(keys[0]).lerp(keys[1], n * 2);
+  }
+
+  /** The light where he stands: each block's own, crossfaded over the 24 metres round each corner. */
+  private toneAt(x: number): Tone {
+    const t = this.tone;
+    const from = (k: BlockId | "street") => {
+      const o = TONES[k];
+      t.high = [...o.high];
+      t.shadow = [...o.shadow];
+      t.sat = o.sat;
+      t.dusk = o.dusk;
+    };
+    const to = (k: BlockId | "street", a: number) => {
+      if (a <= 0) return;
+      const o = TONES[k];
+      for (let i = 0; i < 3; i++) {
+        t.high[i] = lerp(t.high[i], o.high[i], a);
+        t.shadow[i] = lerp(t.shadow[i], o.shadow[i], a);
+      }
+      t.sat = lerp(t.sat, o.sat, a);
+      t.dusk = lerp(t.dusk, o.dusk, a);
+    };
+    from("uni");
+    for (const id of ["lyra", "chakra", "after"] as const) {
+      const c = blockStart(id);
+      to(id, smooth(c - 12, c + 12, x));
+    }
+    // Back to plain daylight on the way to the pad, ready for the run
+    to("street", smooth(this.end - 45, this.end - 10, x));
+    return t;
   }
 
   private setNight(n: number) {
@@ -2228,8 +2499,7 @@ export class WalkScene {
     this.sun.intensity = lerp(3.4, 0.1, smooth(0.3, 0.95, n));
     this.sun.color.set(0xffdcae).lerp(this.tmp.set(0xff8f4f), Math.min(1, n * 2.2));
     this.cloudMat.color.set(0xffffff).lerp(this.tmp.set(0x3a4577), n);
-    for (const m of this.facades) m.emissiveIntensity = 1.4 * n;
-    this.shopMat.emissiveIntensity = 0.5 * n;
+    for (const m of this.facades) m.emissiveIntensity = 0.9 * n;
     for (const l of this.lampLights) l.intensity = 46 * n;
     // The boards are painted, not lit, so they dim with the street by hand
     for (const b of this.boards) if (b) (b.face.material as THREE.MeshBasicMaterial).color.setScalar(1 - 0.25 * n);
@@ -2240,42 +2510,6 @@ export class WalkScene {
     this.skyMats[1].color.copy(fog).lerp(this.tmp, 0.26);
     this.carGlow.intensity = 9 * n;
     for (const m of this.marks) (m.userData.night as ((n: number) => void) | undefined)?.(n);
-  }
-
-  /**
-   * Reading a billboard slows the street: its clock runs at a fraction of his, the screen goes cold around the
-   * board, and a ripple marks the moment it starts. Not on the run, and not with reduced motion.
-   */
-  private slowTime(f: Frame) {
-    const want = f.game || this.opts.reducedMotion ? 0 : f.read;
-    this.slow += (want - this.slow) * Math.min(1, f.dt * 4);
-    if (this.slow < 0.002) this.slow = 0;
-    this.worldNow += f.dt * 1000 * this.pace;
-    if (want > 0.15 && !this.slowing) {
-      this.slowing = true;
-      this.ringAt = f.now;
-    } else if (want < 0.05) this.slowing = false;
-
-    const ring = (f.now - this.ringAt) / 900;
-    const u = this.slowPass.uniforms;
-    u.s.value = this.slow;
-    u.ring.value = ring < 1 ? ring : -1;
-    this.slowPass.enabled = this.slow > 0 || ring < 1;
-    const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
-    if (board && this.slowPass.enabled) {
-      this.v.setFromMatrixPosition(board.face.matrixWorld).project(this.camera);
-      if (this.v.z < 1) (u.focus.value as THREE.Vector2).set(clamp((this.v.x + 1) / 2, 0, 1), clamp((this.v.y + 1) / 2, 0, 1));
-    }
-  }
-
-  /** The share of its own pace the street keeps while time is slowed. */
-  private get pace() {
-    return 1 - READ.world * this.slow;
-  }
-
-  /** How far time has slowed at a billboard, 0 to 1, for the sound to follow. */
-  get slowness() {
-    return this.slow;
   }
 
   private updateIbis(b: Ibis, x: number, now: number) {
@@ -2331,7 +2565,7 @@ export class WalkScene {
       mesh.geometry?.dispose();
       const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
       for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
-        (m as THREE.MeshLambertMaterial).map?.dispose();
+        (m as Matte).map?.dispose();
         m.dispose();
       }
     });
