@@ -1142,6 +1142,11 @@ export function Walk() {
         <button className="wk-racebtn" type="button">
           Got energy left? Race me →
         </button>
+        {/* After a run the same place offers another go */}
+        <button className="wk-againbtn wk-over-again" type="button">
+          Run again
+          <kbd className="wk-wide">↑</kbd>
+        </button>
 
         <nav className="wk-route" aria-label="Parts of the walk">
           <ol>
@@ -1244,15 +1249,14 @@ export function Walk() {
               <Link className="wk-btn wk-btn-solid" href="/resume" scroll={false}>
                 Read the résumé
               </Link>
-              <button className="wk-btn wk-over-again" type="button">
-                Run again
-                <kbd className="wk-wide">↑</kbd>
+              <span className="wk-back" aria-hidden>
+                Back to
+              </span>
+              <button className="wk-btn wk-over-pad" type="button" aria-label="Back to the walking pad">
+                The walking pad
               </button>
-              <button className="wk-btn wk-over-pad" type="button">
-                Back to the walking pad
-              </button>
-              <button className="wk-btn wk-over-start" type="button">
-                Back to the start
+              <button className="wk-btn wk-over-start" type="button" aria-label="Back to the start">
+                The start
               </button>
             </div>
             <p className="wk-credit">

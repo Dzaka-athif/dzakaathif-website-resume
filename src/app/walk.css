@@ -766,7 +766,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wk-play,
-  .wk-racebtn {
+  .wk-racebtn,
+  .wk-againbtn {
     display: none !important;
   }
 }
@@ -779,7 +780,8 @@
 .wk-start {
   display: none;
 }
-.wk-racebtn {
+.wk-racebtn,
+.wk-againbtn {
   position: absolute;
   z-index: 6;
   right: var(--pad);
@@ -804,7 +806,8 @@
     visibility 0s 0.15s,
     background-color 0.14s var(--ease);
 }
-.wk:has(.wk-finale.is-on) .wk-racebtn {
+.wk:has(.wk-finale:not(.wk-over).is-on) .wk-racebtn,
+.wk:has(.wk-over.is-on) .wk-againbtn {
   opacity: 1;
   visibility: visible;
   transform: none;
@@ -813,8 +816,28 @@
     transform 0.5s var(--ease) 0.15s,
     background-color 0.14s var(--ease);
 }
-.wk-racebtn:hover {
+.wk-racebtn:hover,
+.wk-againbtn:hover {
   background: var(--sign);
+}
+/* Another go is what most want after a fall, so it is the one in yellow */
+.wk-againbtn {
+  gap: 0.6rem;
+  background: var(--sign);
+}
+.wk-againbtn:hover {
+  background: #ffdf57;
+}
+.wk-againbtn kbd {
+  font: inherit;
+  padding: 0 0.4rem;
+  border: 2px solid var(--ink);
+  line-height: 1.3;
+}
+/* The two ways back off the run, a pair under a word that says where they go */
+.wk-back {
+  align-self: center;
+  font-weight: 700;
 }
 @media (max-width: 40rem) {
   .wk {
@@ -880,7 +903,8 @@
       drop-shadow(0 -2px var(--ink));
   }
   .wk-startbtn,
-  .wk-racebtn {
+  .wk-racebtn,
+  .wk-againbtn {
     left: var(--pad);
     bottom: var(--stack);
     display: flex;
@@ -896,8 +920,18 @@
     font-weight: 800;
     cursor: pointer;
   }
-  .wk-racebtn {
+  .wk-racebtn,
+  .wk-againbtn {
     width: auto;
+  }
+  /* On the run the strip is put away, so after it the button sits at the foot of the screen */
+  .wk-againbtn {
+    bottom: var(--edge);
+  }
+  .wk .wk-back {
+    flex-basis: 100%;
+    margin-bottom: -0.25rem;
+    font-size: 0.85rem;
   }
   .wk-startbtn {
     background: var(--sign);
@@ -906,7 +940,8 @@
       background-color 0.14s var(--ease);
   }
   .wk-startbtn:active,
-  .wk-racebtn:active {
+  .wk-racebtn:active,
+  .wk-againbtn:active {
     transform: scale(0.97);
   }
   .wk-startbtn svg {
@@ -927,7 +962,7 @@
     visibility: hidden;
   }
   /* At the end the plate already says how far you walked */
-  .wk:has(.wk-finale.is-on) .wk-hud {
+  .wk:has(.wk-finale:not(.wk-over).is-on) .wk-hud {
     visibility: hidden;
   }
   /* The email and its copy button on one line, out to the plate's edges like the buttons under them */
@@ -980,6 +1015,7 @@
   }
 }
 .wk.is-flat .wk-racebtn,
+.wk.is-flat .wk-againbtn,
 .wk.is-flat .wk-start {
   display: none;
 }
