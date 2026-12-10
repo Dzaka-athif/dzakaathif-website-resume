@@ -39,10 +39,11 @@
 .wk-stage {
   position: sticky;
   top: 0;
-  /* The screen as it is now: a phone's browser bars come and go as the page scrolls, and the street fills what
-     they leave, so no page shows under it once they have gone */
+  /* The screen at its tallest, with a phone's browser bars put away. It never changes size as the bars come and
+     go, so the street does not jump or re-frame while scrolling; with the bars out they simply cover its foot, and
+     what has to stay in reach there is pinned to the screen as it is (see below) */
   height: 100vh;
-  height: 100dvh;
+  height: 100lvh;
   overflow: hidden;
   background: linear-gradient(var(--sky-1), var(--sky-2) 38%);
   user-select: none;
@@ -1396,6 +1397,18 @@ button.wk-btn {
   .wk-doors .wk-btn-solid {
     flex-basis: 100%;
   }
+}
+
+/* The controls along the foot of the street are pinned to the screen as it is now, not to the street: a phone's
+   bars slide over the street's foot, and the browser moves these up and down with them, smoothly */
+.wk .wk-route,
+.wk .wk-hud,
+.wk .wk-walkbtn,
+.wk .wk-lanebtn,
+.wk .wk-start,
+.wk .wk-racebtn,
+.wk .wk-againbtn {
+  position: fixed;
 }
 
 /* No WebGL: the same content as a plain page, in reading order */
