@@ -213,6 +213,7 @@ export function Walk() {
     const count = $(".wk-count");
     const youEnd = $(".wk-you-end");
     const btn = $<HTMLButtonElement>(".wk-walkbtn");
+    const pauseBtn = $<HTMLButtonElement>(".wk-pausebtn");
     const laneBtn = $<HTMLButtonElement>(".wk-lanebtn");
     const stopEls = Array.from(root.querySelectorAll<HTMLElement>(".wk-route li"));
     const sayEl = $(".wk-say");
@@ -554,6 +555,13 @@ export function Walk() {
 
       const wait = auto && now < waitUntil ? (now - waitFrom) / (waitUntil - waitFrom) : 0;
       btn.style.setProperty("--wait", wait.toFixed(3));
+      // Waiting at a board the button stops being a switch: it says what a press does now, which is go on
+      const waiting = wait > 0;
+      if (root.classList.contains("is-waiting") !== waiting) {
+        root.classList.toggle("is-waiting", waiting);
+        if (waiting) btn.removeAttribute("aria-pressed");
+        else btn.setAttribute("aria-pressed", String(auto));
+      }
 
       // The route strip: which stop he is at, and the ones behind him filled in
       if (laneDue !== null && x > FORK.from + 1) {
@@ -959,9 +967,12 @@ export function Walk() {
     };
     // A click, so it answers a screen reader's activation and the keyboard as well as a pointer
     const onBtnClick = (e: MouseEvent) => {
+      // Waiting at a board it reads "Next board": on to the next one, still walking on his own
+      if (skipWait()) return;
       shift = e.shiftKey;
       setAuto(!auto);
     };
+    const onPause = () => setAuto(false);
     const onIntroWalk = () => setAuto(true);
     const onStageClick = (e: MouseEvent) => {
       if (game !== "off" || isControl(e.target) || performance.now() - swipedAt <= 400) return;
@@ -1012,6 +1023,7 @@ export function Walk() {
     });
     sized.observe(stage);
     btn.addEventListener("click", onBtnClick);
+    pauseBtn.addEventListener("click", onPause);
     introWalk.addEventListener("click", onIntroWalk);
     phoneGo.addEventListener("click", onIntroWalk);
     btn.addEventListener("contextmenu", noMenu);
@@ -1063,6 +1075,7 @@ export function Walk() {
       sized.disconnect();
       cancelAnimationFrame(sizing);
       btn.removeEventListener("click", onBtnClick);
+      pauseBtn.removeEventListener("click", onPause);
       introWalk.removeEventListener("click", onIntroWalk);
       phoneGo.removeEventListener("click", onIntroWalk);
       btn.removeEventListener("contextmenu", noMenu);
@@ -1131,6 +1144,13 @@ export function Walk() {
           <WalkerIcon />
           <span className="wk-walk-go">Walk for me</span>
           <span className="wk-walk-stop">Stop walking</span>
+          <span className="wk-walk-next">Next board →</span>
+        </button>
+        {/* While he waits at a board the walk button goes on to the next one, and this stops him there instead */}
+        <button className="wk-pausebtn" type="button" aria-label="Stop walking" title="Stop walking">
+          <svg viewBox="0 0 10 10" aria-hidden>
+            <rect width="10" height="10" fill="currentColor" />
+          </svg>
         </button>
 
         {/* On a phone the intro's way in sits under the thumb, below a smaller intro, so the street stays in view */}

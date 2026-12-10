@@ -634,6 +634,74 @@
 .wk-walkbtn[aria-pressed="true"] {
   background: var(--white);
 }
+/*
+ * Walking on his own he stops at each board to give it a read. Meanwhile the button goes on to the next board (its
+ * bar showing the wait run out, after which he goes on anyway), and a square beside it stops him there instead
+ */
+.wk-walk-next,
+.wk-pausebtn {
+  display: none;
+}
+.wk.is-waiting .wk-walk-go,
+.wk.is-waiting .wk-walk-stop,
+.wk.is-waiting .wk-walkbtn svg {
+  display: none;
+}
+.wk.is-waiting .wk-walk-next {
+  display: inline;
+}
+.wk.is-waiting .wk-walkbtn {
+  width: 12.5rem;
+  background: var(--sign);
+}
+.wk-pausebtn {
+  position: fixed;
+  z-index: 7;
+  right: calc(var(--pad) + 12.5rem - 3px);
+  bottom: var(--edge);
+  width: 3.25rem;
+  height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 3px solid var(--ink);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease);
+}
+.wk-pausebtn:hover {
+  background: var(--concrete, #e9edef);
+}
+.wk-pausebtn svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.wk.is-waiting .wk-pausebtn {
+  display: flex;
+}
+/* The step-across button keeps clear of the square */
+.wk.is-waiting .wk-lanebtn {
+  right: calc(var(--pad) + 12.5rem + 3.25rem + 0.5rem);
+}
+@media (max-width: 40rem) {
+  /* On a phone the pair takes the whole row, the square at the left; standing still, his counts can wait */
+  .wk.is-waiting .wk-walkbtn {
+    left: calc(var(--pad) + 3.25rem - 3px);
+    width: auto;
+  }
+  .wk.is-waiting .wk-pausebtn {
+    left: var(--pad);
+    right: auto;
+    bottom: var(--stack);
+  }
+  .wk.is-waiting .wk-hud {
+    visibility: hidden;
+  }
+  .wk.is-waiting .wk-lanebtn {
+    right: var(--pad);
+  }
+}
 
 /* One fact over each corner: where he is over the route strip, his steps and speed over the button */
 .wk-hud {
@@ -1019,6 +1087,7 @@
 }
 .wk.is-flat .wk-racebtn,
 .wk.is-flat .wk-againbtn,
+.wk.is-flat .wk-pausebtn,
 .wk.is-flat .wk-start {
   display: none;
 }
@@ -1407,7 +1476,8 @@ button.wk-btn {
 .wk .wk-lanebtn,
 .wk .wk-start,
 .wk .wk-racebtn,
-.wk .wk-againbtn {
+.wk .wk-againbtn,
+.wk .wk-pausebtn {
   position: fixed;
 }
 
