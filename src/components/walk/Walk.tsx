@@ -1004,6 +1004,13 @@ export function Walk() {
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("blur", release);
     window.addEventListener("resize", layout);
+    // The street changes height as a phone's bars come and go, and not every browser says so with a resize
+    let sizing = 0;
+    const sized = new ResizeObserver(() => {
+      cancelAnimationFrame(sizing);
+      sizing = requestAnimationFrame(layout);
+    });
+    sized.observe(stage);
     btn.addEventListener("click", onBtnClick);
     introWalk.addEventListener("click", onIntroWalk);
     phoneGo.addEventListener("click", onIntroWalk);
@@ -1053,6 +1060,8 @@ export function Walk() {
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("blur", release);
       window.removeEventListener("resize", layout);
+      sized.disconnect();
+      cancelAnimationFrame(sizing);
       btn.removeEventListener("click", onBtnClick);
       introWalk.removeEventListener("click", onIntroWalk);
       phoneGo.removeEventListener("click", onIntroWalk);

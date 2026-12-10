@@ -39,8 +39,10 @@
 .wk-stage {
   position: sticky;
   top: 0;
+  /* The screen as it is now: a phone's browser bars come and go as the page scrolls, and the street fills what
+     they leave, so no page shows under it once they have gone */
   height: 100vh;
-  height: 100svh;
+  height: 100dvh;
   overflow: hidden;
   background: linear-gradient(var(--sky-1), var(--sky-2) 38%);
   user-select: none;
