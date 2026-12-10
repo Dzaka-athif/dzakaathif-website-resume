@@ -21,10 +21,13 @@ export const RUN = {
   /** What is on the lanes comes into view this far ahead of him at the start, and at most this far once he is flying. */
   ahead: 62,
   aheadMost: 125,
-  /** Metres a second: the pace at the start, how much faster it gets each second, and where it stops. */
+  /** Metres a second: the pace at the start, how much faster it gets each second in the long run, and where it stops. */
   slow: 16,
   gain: 0.5,
   top: 80,
+  /** How much faster it gets each second at the very start, and over about how many metres that eases to `gain`. */
+  kick: 3,
+  kickFor: 300,
   /** Seconds to hop from one lane to the next. */
   hop: 0.26,
   /** Seconds a jump lasts. */
@@ -61,22 +64,36 @@ export type Row = { d: number; kinds: (Kind | null)[] };
 export type Hit = { kind: Kind; d: number; lane: number };
 
 /**
- * He keeps getting faster for as long as he lasts, by the same amount every second, the way a thing speeds up
- * under a steady push: 58 km/h at the start, 112 after half a minute, 166 after a minute, flat out at 288 after two.
+ * He keeps getting faster for as long as he lasts. He pulls away hard off the line and that eases into a steady
+ * push: 58 km/h at the start, 105 after five seconds, 138 after ten, 196 after half a minute, flat out at 288 after
+ * about 80 seconds. (The push is `gain` plus an extra that fades away over `kickFor` metres, so the speed squared
+ * grows by twice that.)
  */
-export const paceAt = (d: number) => Math.min(RUN.top, Math.sqrt(RUN.slow * RUN.slow + 2 * RUN.gain * Math.max(0, d)));
+const KICK = 2 * RUN.kickFor * (RUN.kick - RUN.gain);
+export const paceAt = (d: number) => {
+  const m = Math.max(0, d);
+  return Math.min(RUN.top, Math.sqrt(RUN.slow * RUN.slow + 2 * RUN.gain * m + KICK * (1 - Math.exp(-m / RUN.kickFor))));
+};
+/**
+ * On the run the day goes round quickly, so it can be seen: metres of day, of dusk, of night and of dawn, then
+ * again, counted from the line he starts on. About 20 seconds round at speed. The first landmark he reaches at night
+ * is the Opera House, around 410 to 470 m.
+ */
+export const DAY_ROUND = { day: 280, dusk: 90, night: 330, dawn: 100 };
+const ROUND = DAY_ROUND.day + DAY_ROUND.dusk + DAY_ROUND.night + DAY_ROUND.dawn;
+const ease = (t: number) => t * t * (3 - 2 * t);
+/** How dark it is on the run, 0 broad day to 1 night, `d` metres from the start line. */
+export const nightAt = (d: number) => {
+  let t = ((d % ROUND) + ROUND) % ROUND;
+  if ((t -= DAY_ROUND.day) < 0) return 0;
+  if (t < DAY_ROUND.dusk) return ease(t / DAY_ROUND.dusk);
+  if ((t -= DAY_ROUND.dusk) < DAY_ROUND.night) return 1;
+  return 1 - ease((t - DAY_ROUND.night) / DAY_ROUND.dawn);
+};
 /** 0 at the start, 1 flat out. */
 export const rushAt = (d: number) => (paceAt(d) - RUN.slow) / (RUN.top - RUN.slow);
 /** The faster he goes, the further ahead things come into view, so there is always about the same time to see them. */
 export const aheadAt = (d: number) => Math.min(RUN.aheadMost, Math.max(RUN.ahead, paceAt(d) * 1.65));
-
-/** Beside a landmark the lanes are left clear, so it can be looked at. */
-const sightseeing = (d: number) => {
-  const along = (((d - LAP_AFTER) % LAP) + LAP) % LAP;
-  const mid = (MARK.from + MARK.to) / 2;
-  // Clear from before the camera starts to turn until a good second after it has straightened up again
-  return d > LAP_AFTER && along > mid - 56 && along < mid + 46;
-};
 
 /**
  * A course that is laid out as far ahead as it is asked for. One lane in every row is always clear.
@@ -96,13 +113,18 @@ export function course(seed: number, teach = false) {
   let d = RUN.clear;
   let open = 1;
   if (teach) {
-    rows.push(
-      { d, kinds: [null, "cones", null] },
-      { d: d + 20, kinds: [null, "barrier", null] },
-      { d: d + 40, kinds: [null, "bar", null] },
-      { d: d + 60, kinds: ["barrier", "cones", null] },
-    );
-    d += 82;
+    // A little over a second apart, however quickly he has got going by then
+    const lessons: (Kind | null)[][] = [
+      [null, "cones", null],
+      [null, "barrier", null],
+      [null, "bar", null],
+      ["barrier", "cones", null],
+    ];
+    for (const kinds of lessons) {
+      rows.push({ d, kinds });
+      d += paceAt(d) * 1.2;
+    }
+    d += paceAt(d) * 0.1;
     open = 2;
   }
   return {
@@ -111,7 +133,8 @@ export function course(seed: number, teach = false) {
       while (d < to) {
         // Seconds between this row and the last. Flat out they come a little closer together in time as well
         const wait = (0.78 + rnd() * 0.55) * (1 - 0.15 * rushAt(d));
-        if (!sightseeing(d)) {
+        // Beside a landmark the camera turns to take it in, and the lanes stay as busy as ever: the turn is part of it
+        {
           // With little time since the last row, the clear lane is the same one or the one beside it
           const reach = wait < 1 ? 1 : 2;
           const lo = Math.max(0, open - reach);

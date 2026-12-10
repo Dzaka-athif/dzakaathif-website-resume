@@ -499,8 +499,15 @@
 .wk-walkbtn:hover {
   background: #ffdf57;
 }
-.wk-walkbtn.is-down {
+.wk-walkbtn:active {
   transform: scale(0.95);
+}
+/* The button is a switch: it walks him on its own until it is pressed again */
+.wk-walkbtn[aria-pressed="false"] .wk-walk-stop,
+.wk-walkbtn[aria-pressed="true"] .wk-walk-go {
+  display: none;
+}
+.wk-walkbtn[aria-pressed="true"] {
   background: var(--white);
 }
 
@@ -795,6 +802,15 @@ button.wk-btn {
 .wk-finale p {
   margin: 0.7rem 0 0;
   max-width: 42ch;
+}
+.wk-finale p.wk-credit {
+  margin-top: 1rem;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+.wk-credit a {
+  color: inherit;
+  text-decoration: underline;
 }
 .wk-doors {
   display: flex;

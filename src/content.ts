@@ -197,7 +197,7 @@ export const hobbies: Entry[] = [
     tags: ["Strength"],
     points: [
       "I was obsessed with it right up until I got married in February. These days it's once a week.",
-      "Proudest moment: 7 reps on the seated chest press machine.",
+      "My proudest moment was 7 reps on the seated chest press machine with 100 kg.",
     ],
   },
   {

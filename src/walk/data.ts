@@ -79,7 +79,8 @@ export const yellowZ = (x: number, end: number) => pathZ(x) + (LANE / 2 - pathZ(
 export const CREW = { from: FIRST_SIGN + 4 * SIGN_GAP + 0.5, to: CROSSING.from - 1 };
 /** The stretch around the thesis sign where it turns to night; the car draws level with him at carPass. */
 /** The walk starts before sunrise and the day breaks over these metres. Cars going his way join after `traffic`. */
-export const NIGHT = { first: 0.68, out0: 10, out1: 44, carPass: 7, traffic: 24 };
+/** first: how dark the page opens; run: how dark the run's nights get, a little short of full dark so what is on the lanes can be seen. */
+export const NIGHT = { first: 0.68, out0: 10, out1: 44, carPass: 7, traffic: 24, run: 0.9 };
 /** Day of the Kamay walk, the biggest day. */
 export const KAMAY_DAY = 96;
 
@@ -271,11 +272,12 @@ export const signs: Sign[] = [
 /* Reading the billboards ------------------------------------------------ */
 
 /**
- * He slows to an ordinary walk as he comes up to a billboard on his own path, for long enough to read it, and
- * picks his pace up again as it falls behind him. zone: the metres over which the board is read. in, out: the
- * metres he takes to slow down and to speed up. base, perWord: the seconds a board is given, by its word count.
+ * Coming up to a billboard on his own path he looks across at it, its words sharpen and he eases off a little; the
+ * street around him slows right down while he reads. zone: the metres over which the board is read. in, out: the
+ * metres over which he turns to it and away again. slow: how much of his walking pace he lets go. world: how much
+ * of the street's own pace it loses, cars, birds and all.
  */
-export const READ = { zone: 6, in: 5, out: 1.2, base: 1, perWord: 0.17, slowest: 0.075 };
+export const READ = { zone: 6, in: 5, out: 1.2, slow: 0.2, world: 0.7 };
 
 /* Things on the street between the signs ------------------------------- */
 

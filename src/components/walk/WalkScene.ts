@@ -8,7 +8,8 @@ import { Figure } from "./Figure";
 import { loadMotion } from "./motion";
 import type { Outfit } from "./voxelFigure";
 import { LANDMARKS, buildLandmarks } from "./landmarks";
-import { BAR, FALL, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, rollClip, rushAt, type Kind, type Row } from "./run";
+import { placed, swapIn } from "./models";
+import { BAR, FALL, KINDS, LAP, LAP_AFTER, MARK, RUN, aheadAt, nightAt, rollClip, rushAt, type Kind, type Row } from "./run";
 import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
 import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
@@ -20,6 +21,8 @@ import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, 
 const INK = 0x1b1c22;
 const WHITE = 0xf4f1e8;
 const YELLOW = 0xf6c21c;
+/** Kenney's car kit model for each kind of car in the street. It has no bus, so the bus stays ours. */
+const KENNEY_CARS: Partial<Record<CarKind, string>> = { sedan: "sedan", hatch: "hatchback-sports", ute: "truck", van: "van" };
 const PATH_W = 0.66; // half the width of a path
 const PACE_AT = 7; // metres ahead of him that the pacing car settles
 const BOARD_W = 4.6; // metres across a billboard beside the path (a wider sign is wider in proportion)
@@ -70,6 +73,58 @@ const CREW_SPOTS = [
 
 /* ------------------------------------------------------------------ */
 
+/**
+ * Time slowing at a billboard: the street loses its colour and closes in at the edges while the board he is
+ * reading keeps its own, the colours split a little away from it, and as it starts a ripple goes out from the board.
+ * s: how far time has slowed, 0 to 1. focus: the board on the screen. ring: how far the ripple has gone, 0 to 1.
+ */
+const SlowShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    s: { value: 0 },
+    focus: { value: new THREE.Vector2(0.5, 0.5) },
+    aspect: { value: 1 },
+    ring: { value: -1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float s;
+    uniform vec2 focus;
+    uniform float aspect;
+    uniform float ring;
+    varying vec2 vUv;
+
+    void main() {
+      vec2 d = vUv - focus;
+      d.x *= aspect;
+      float r = length(d);
+      vec2 uv = vUv;
+      float wave = 0.0;
+      if (ring >= 0.0 && ring < 1.0) {
+        float k = (r - ring * 1.5) / 0.05;
+        wave = exp(-k * k) * (1.0 - ring);
+        uv -= normalize(d + 1e-5) * vec2(1.0 / aspect, 1.0) * wave * 0.005;
+      }
+      float keep = smoothstep(0.6, 0.3, r);
+      vec2 split = (vUv - focus) * 0.0025 * s * (1.0 - keep);
+      vec3 c = vec3(texture2D(tDiffuse, uv + split).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - split).b);
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      vec3 cold = vec3(l) * vec3(0.95, 0.99, 1.05);
+      c = mix(c, cold, 0.22 * s * (1.0 - keep));
+      c *= 1.0 - 0.12 * s * smoothstep(0.45, 1.0, length((vUv - 0.5) * 1.414));
+      c += wave * 0.03;
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+};
+
 type Ibis = { at: number; group: THREE.Group; wings: THREE.Object3D[]; home: THREE.Vector3; t0: number; gone: boolean };
 type Board = {
   sign: Sign;
@@ -89,8 +144,6 @@ type Board = {
   /** The same, as far as the top of the board staying under the header goes. */
   exitTop: number;
   sink: number;
-  /** How many words it carries: he is given that long to read it. */
-  words: number;
 };
 
 export type WalkSceneOptions = {
@@ -140,6 +193,12 @@ export class WalkScene {
   private composer: EffectComposer;
   private pixelPass: RenderPixelatedPass;
   private ditherPass: ShaderPass;
+  private slowPass: ShaderPass;
+  /** How far time has slowed at a billboard (0 to 1), and the street's own clock, which runs slow with it. */
+  private slow = 0;
+  private slowing = false;
+  private ringAt = -1e9;
+  private worldNow = 0;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(38, 1, 0.5, 260);
   private rig = { back: 10, cy: 4.2, ahead: 7, ty: 1.6 };
@@ -155,7 +214,6 @@ export class WalkScene {
   /** 0 facing up the street, 1 turned round to walk back down it. */
   private back = 0;
   private backTo = 0;
-  private movedAt = 0;
   /** How far he has gone against the way he faces since he last went with it. */
   private turning = 0;
   private phase: number | null = null;
@@ -313,6 +371,9 @@ export class WalkScene {
     this.pixelPass = new RenderPixelatedPass(2, this.scene, this.camera, { normalEdgeStrength: 0.3, depthEdgeStrength: 0.45 });
     this.composer.addPass(this.pixelPass);
     this.composer.addPass(new OutputPass());
+    this.slowPass = new ShaderPass(SlowShader);
+    this.slowPass.enabled = false;
+    this.composer.addPass(this.slowPass);
     this.ditherPass = new ShaderPass(DitherShader);
     this.ditherPass.uniforms.levels.value = 20;
     this.ditherPass.uniforms.strength.value = 0.8;
@@ -320,13 +381,12 @@ export class WalkScene {
   }
 
   /**
-   * The billboard on his path that he is close enough to read: how far into slowing for it he is (0 to 1),
-   * which sign it is, and the share of his walking pace that gives its words time.
+   * The billboard on his path that he is close enough to read: how close he is to reading it (0 to 1), which
+   * he looks across at it by and its words sharpen by, and which sign it is.
    */
   reading(x: number, yellow: boolean) {
     let w = 0;
     let at = -1;
-    let pace = 1;
     this.boards.forEach((b, i) => {
       if (!b || (b.sign.lane === 1) !== yellow) return;
       const to = Math.max(b.exit, 0.3) + 0.2;
@@ -336,10 +396,9 @@ export class WalkScene {
       if (v > w) {
         w = v;
         at = i;
-        pace = clamp(READ.zone / (WALK_SPEED * (READ.base + READ.perWord * b.words)), READ.slowest, 0.5);
       }
     });
-    return { w, at, pace };
+    return { w, at };
   }
 
   /* Building the street ------------------------------------------- */
@@ -720,7 +779,6 @@ export class WalkScene {
         exit: -2,
         exitTop: 0,
         sink: -1,
-        words: `${s.title} ${s.body}`.trim().split(/\s+/).length,
       };
       this.add(group);
       this.boards.push(b);
@@ -1082,7 +1140,11 @@ export class WalkScene {
     this.kamaySun = this.add(sun);
   }
 
-  /** A boxy vehicle, facing +x. */
+  /**
+   * A vehicle facing +x. It is drawn in code at first; where Kenney's car kit has one like it, that takes its place
+   * once it has loaded, sized to the same width (his are toys: shorter for their width than ours). The lamps stay
+   * ours, moved to the ends of whichever body it has, because at night they are what is seen.
+   */
   private makeCar(kind: CarKind, color: number, upper = color) {
     const car = new THREE.Group();
     const { len, wid, body } = CAR_SPECS[kind];
@@ -1095,15 +1157,31 @@ export class WalkScene {
     const ty = base + body * 0.6;
     const lz = wid / 2 - 0.29;
     const rear = -len / 2 - 0.02;
-    for (const z of [-lz, lz]) part(0.06, 0.2, 0.46, tail, rear, ty, z);
+    const back: THREE.Mesh[] = [];
+    const ahead: THREE.Mesh[] = [];
+    for (const z of [-lz, lz]) back.push(part(0.06, 0.2, 0.46, tail, rear, ty, z));
     if (kind === "sedan") {
       // The outline his thesis read
-      for (const z of [-lz, lz]) part(0.06, 0.07, 0.16, tail, rear, ty - 0.16, z * 1.25);
-      part(0.06, 0.05, 0.7, tail, rear, ty + 0.09);
+      for (const z of [-lz, lz]) back.push(part(0.06, 0.07, 0.16, tail, rear, ty - 0.16, z * 1.25));
+      back.push(part(0.06, 0.05, 0.7, tail, rear, ty + 0.09));
     }
-    part(0.05, 0.12, 0.42, lambert(WHITE), rear - 0.01, base + 0.12); // number plate
+    const plate = part(0.05, 0.12, 0.42, lambert(WHITE), rear - 0.01, base + 0.12);
     const front = new THREE.MeshBasicMaterial({ color: 0xfff1c2 });
-    for (const z of [-lz, lz]) part(0.06, 0.15, 0.38, front, len / 2 + 0.02, ty - 0.04, z);
+    for (const z of [-lz, lz]) ahead.push(part(0.06, 0.15, 0.38, front, len / 2 + 0.02, ty - 0.04, z));
+    const model = KENNEY_CARS[kind];
+    if (model) {
+      void placed(`kenney-car/${model}.glb`, { size: wid, axis: "z", turn: Math.PI / 2 }).then((m) => {
+        if (!m) return;
+        shell.visible = plate.visible = false;
+        // Measured before it joins the car, so the box is in the car's own terms wherever the car is
+        const box = new THREE.Box3().setFromObject(m);
+        car.add(m);
+        // Lamps a little under halfway up his body, the same way in from its sides as on ours
+        const lift = box.max.y * 0.42 - ty;
+        for (const b of back) b.position.set(box.min.x - 0.02, b.position.y + lift, b.position.z);
+        for (const a of ahead) a.position.set(box.max.x + 0.02, a.position.y + lift, a.position.z);
+      });
+    }
     return car;
   }
 
@@ -1281,11 +1359,15 @@ export class WalkScene {
     const post = lambert(0x9aa0a8);
     const make: Record<Kind, (g: THREE.Group) => void> = {
       cones: (g) => {
+        // Kenney's construction cones once they have loaded, and ours until then
+        const own = new THREE.Group();
+        g.add(own);
         for (const dz of [-0.5, 0, 0.5]) {
-          this.box(0.36, 0.06, 0.36, orange, 0, 0.03, dz, g);
-          this.box(0.24, 0.2, 0.24, orange, 0, 0.16, dz, g);
-          this.box(0.17, 0.12, 0.17, band, 0, 0.32, dz, g);
-          this.box(0.11, 0.14, 0.11, orange, 0, 0.45, dz, g);
+          this.box(0.36, 0.06, 0.36, orange, 0, 0.03, dz, own);
+          this.box(0.24, 0.2, 0.24, orange, 0, 0.16, dz, own);
+          this.box(0.17, 0.12, 0.17, band, 0, 0.32, dz, own);
+          this.box(0.11, 0.14, 0.11, orange, 0, 0.45, dz, own);
+          swapIn(g, [own], "kenney-roads/construction-cone.glb", { size: 0.56, axis: "y" }, { x: 0, y: 0, z: dz });
         }
       },
       barrier: (g) => {
@@ -1390,9 +1472,13 @@ export class WalkScene {
     this.knocked = { d, lane, at: now, low };
   }
 
-  /** He has been put somewhere else in one go: nothing should read that as a stride, or as turning back. */
+  /**
+   * He has been put somewhere else in one go: nothing should read that as a stride, or as turning back. Wherever
+   * he has been put, he starts there facing up the street.
+   */
   skip() {
     this.phase = null;
+    this.back = this.backTo = this.turning = 0;
   }
 
   /** The landmark he is running past on the bonus run, if any. */
@@ -1761,7 +1847,7 @@ export class WalkScene {
 
     const still = this.opts.reducedMotion;
     this.steam.forEach((m, i) => {
-      const u = still ? i / 3 : (now * 0.0006 + i / 3) % 1;
+      const u = still ? i / 3 : (this.worldNow * 0.0006 + i / 3) % 1;
       m.position.y = 1.5 + u * 0.55;
       m.scale.setScalar(1 - u * 0.7);
     });
@@ -1769,11 +1855,11 @@ export class WalkScene {
     const w = this.walker;
     if (w) {
       if (Math.abs(x - w.x) > 90) w.x = DOG_X;
-      else if (!still) w.x += 1.3 * f.dt;
+      else if (!still) w.x += 1.3 * this.pace * f.dt;
       w.group.visible = Math.abs(x - w.x) < 95;
       w.group.position.x = w.x;
-      w.fig.pose(still ? 0.6 : now * 0.0062, 1, STEP / 2);
-      w.tail.rotation.x = still ? 0.3 : Math.sin(now * 0.02) * 0.6;
+      w.fig.pose(still ? 0.6 : this.worldNow * 0.0062, 1, STEP / 2);
+      w.tail.rotation.x = still ? 0.3 : Math.sin(this.worldNow * 0.02) * 0.6;
       // Passed at speed, the dog goes round twice
       if (prev < w.x && x >= w.x && f.pace > 8) w.spinAt = now;
       const p = clamp((now - w.spinAt) / 850, 0, 1);
@@ -1792,6 +1878,7 @@ export class WalkScene {
     const px = width < 640 ? 1 : 2; // a phone already has few pixels across
     this.pixelPass.setPixelSize(px);
     this.ditherPass.uniforms.pixelSize.value = px;
+    this.slowPass.uniforms.aspect.value = width / height;
 
     this.narrow = width < 640;
     const aspect = width / height;
@@ -1853,6 +1940,7 @@ export class WalkScene {
       }
     }
     this.see += (see - this.see) * Math.min(1, f.dt * 2.2);
+    this.slowTime(f);
     // On the run the two outer lanes slide out from under the path, and what is on the lanes is set out ahead
     this.lanesOut += (f.game - this.lanesOut) * Math.min(1, f.dt * 5);
     this.sideLanes.visible = this.lanesOut > 0.01;
@@ -1938,8 +2026,10 @@ export class WalkScene {
     this.sun.position.set(x + 8 - 30, 21, 1 - 33);
     this.sun.target.position.set(x + 8, 0, 1);
 
-    // The page opens just before sunrise, with light enough to read by, and is in full morning a little way up the street
-    this.setNight(NIGHT.first * (1 - smooth(NIGHT.out0, NIGHT.out1, x)));
+    // The page opens just before sunrise, with light enough to read by, and is in full morning a little way up the
+    // street. On the run past the pad the day goes round, quickly, as he goes
+    const ran = x - this.end - RUN.start;
+    this.setNight(ran > 0 ? NIGHT.run * nightAt(ran) : NIGHT.first * (1 - smooth(NIGHT.out0, NIGHT.out1, x)));
 
     // A board he has passed takes its words with it: beside the path it drops into the ground, over the path it lifts away
     for (const b of this.boards) {
@@ -1972,8 +2062,8 @@ export class WalkScene {
     // He covers far more ground than his legs could: a footfall every 2.4 m at a walk, more at a run. On the pad he walks on the spot.
     const onPad = atEnd;
     this.endPhase = onPad ? this.endPhase + f.dt * 7.2 : 0;
-    // Going back down the street he turns round and walks that way, rather than walking backwards.
-    // Standing still for a moment, he turns to face up the street again.
+    // Going back down the street he turns round and walks that way, rather than walking backwards. Stopping, he
+    // stays facing the way he was going: he turns back up the street only when he walks up it again
     const dx = this.phase === null ? 0 : x - this.lastX;
     // He turns only once he has really gone the other way, not for a flicker of the scroll
     if (Math.abs(dx) > 0.003) {
@@ -1983,10 +2073,6 @@ export class WalkScene {
         this.backTo = way;
         this.turning = 0;
       }
-      this.movedAt = now;
-    } else if (now - this.movedAt > 900) {
-      this.backTo = 0;
-      this.turning = 0;
     }
     this.back += (this.backTo - this.back) * Math.min(1, f.dt * 9);
     const facing = this.back > 0.5 ? -1 : 1;
@@ -2080,12 +2166,12 @@ export class WalkScene {
         // One driver ends up just ahead of him in the next lane, where he can see it, and cannot get away:
         // it stays there for as long as he keeps to a walk
         const v = walking ? clamp(f.pace + 2.5 * (PACE_AT - c.rel), WALK_SPEED - 10, WALK_SPEED + 14) : WALK_SPEED;
-        if (!this.opts.reducedMotion) c.rel = wrap(c.rel + (v - this.vel) * f.dt);
+        if (!this.opts.reducedMotion) c.rel = wrap(c.rel + (v * this.pace - this.vel) * f.dt);
         rel = this.convoy = c.rel;
         this.bang.visible = walking && !f.game && Math.abs(c.rel - PACE_AT) < 3 && x > NIGHT.traffic;
-        this.bang.position.y = 2.7 + 0.09 * Math.sin(now * 0.012);
+        this.bang.position.y = 2.7 + 0.09 * Math.sin(this.worldNow * 0.012);
       } else if (c.along) rel = this.convoy + c.rel;
-      else if (!this.opts.reducedMotion) rel = c.rel = wrap(c.rel - (WALK_SPEED * 0.8 + this.vel) * f.dt);
+      else if (!this.opts.reducedMotion) rel = c.rel = wrap(c.rel - (WALK_SPEED * 0.8 * this.pace + this.vel) * f.dt);
       c.car.position.x = x + rel;
       c.car.visible = !c.along || x > NIGHT.traffic;
     }
@@ -2100,7 +2186,7 @@ export class WalkScene {
       this.kamaySun.position.y = lerp(-6, 9.5, up);
     }
 
-    for (const b of this.ibises) this.updateIbis(b, x, now);
+    for (const b of this.ibises) this.updateIbis(b, x, this.worldNow);
 
     const day = Math.floor((x - dayX(1)) / DAY_GAP + 1.5);
     this.setHere(day >= 1 ? Math.min(day, this.opts.today) : 0);
@@ -2153,6 +2239,43 @@ export class WalkScene {
     this.skyMats[0].color.copy(fog).lerp(this.tmp, 0.42);
     this.skyMats[1].color.copy(fog).lerp(this.tmp, 0.26);
     this.carGlow.intensity = 9 * n;
+    for (const m of this.marks) (m.userData.night as ((n: number) => void) | undefined)?.(n);
+  }
+
+  /**
+   * Reading a billboard slows the street: its clock runs at a fraction of his, the screen goes cold around the
+   * board, and a ripple marks the moment it starts. Not on the run, and not with reduced motion.
+   */
+  private slowTime(f: Frame) {
+    const want = f.game || this.opts.reducedMotion ? 0 : f.read;
+    this.slow += (want - this.slow) * Math.min(1, f.dt * 4);
+    if (this.slow < 0.002) this.slow = 0;
+    this.worldNow += f.dt * 1000 * this.pace;
+    if (want > 0.15 && !this.slowing) {
+      this.slowing = true;
+      this.ringAt = f.now;
+    } else if (want < 0.05) this.slowing = false;
+
+    const ring = (f.now - this.ringAt) / 900;
+    const u = this.slowPass.uniforms;
+    u.s.value = this.slow;
+    u.ring.value = ring < 1 ? ring : -1;
+    this.slowPass.enabled = this.slow > 0 || ring < 1;
+    const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
+    if (board && this.slowPass.enabled) {
+      this.v.setFromMatrixPosition(board.face.matrixWorld).project(this.camera);
+      if (this.v.z < 1) (u.focus.value as THREE.Vector2).set(clamp((this.v.x + 1) / 2, 0, 1), clamp((this.v.y + 1) / 2, 0, 1));
+    }
+  }
+
+  /** The share of its own pace the street keeps while time is slowed. */
+  private get pace() {
+    return 1 - READ.world * this.slow;
+  }
+
+  /** How far time has slowed at a billboard, 0 to 1, for the sound to follow. */
+  get slowness() {
+    return this.slow;
   }
 
   private updateIbis(b: Ibis, x: number, now: number) {

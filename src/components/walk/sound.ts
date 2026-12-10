@@ -7,6 +7,9 @@ export class WalkSound {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private noise: AudioBuffer | null = null;
+  private muffle: BiquadFilterNode | null = null;
+  private air: AudioBufferSourceNode | null = null;
+  private slowed = 0;
   private lastStep = 0;
 
   /** Turns sound on or off, and says which it now is. Call it from a click, so the browser allows audio. */
@@ -23,7 +26,12 @@ export class WalkSound {
       const ctx = new AudioContext();
       const out = ctx.createGain();
       out.gain.value = 0;
-      out.connect(ctx.destination);
+      // While time slows at a billboard the street goes muffled and low
+      const muffle = ctx.createBiquadFilter();
+      muffle.type = "lowpass";
+      muffle.frequency.value = 18000;
+      out.connect(muffle).connect(ctx.destination);
+      this.muffle = muffle;
       const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const data = noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -45,12 +53,22 @@ export class WalkSound {
       air.connect(low).connect(level).connect(out);
       air.start();
       swell.start();
+      this.air = air;
 
       this.ctx = ctx;
       this.out = out;
       this.noise = noise;
     }
     void this.ctx.resume();
+  }
+
+  /** How far time has slowed, 0 to 1: the street's sound closes in and drops with it. */
+  slow(s: number) {
+    const { ctx, muffle, air } = this;
+    if (!ctx || !muffle || !air || Math.abs(s - this.slowed) < 0.02) return;
+    this.slowed = s;
+    muffle.frequency.setTargetAtTime(18000 * Math.pow(700 / 18000, s), ctx.currentTime, 0.08);
+    air.playbackRate.setTargetAtTime(1 - 0.55 * s, ctx.currentTime, 0.08);
   }
 
   /** A short burst of filtered noise. */

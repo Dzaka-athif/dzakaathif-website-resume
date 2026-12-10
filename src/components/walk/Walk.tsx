@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { profile } from "@/content";
 import { WalkStreak, daysInclusive } from "@/components/WalkStreak";
-import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
+import { SPEED_LIMIT, DAY_GAP, FORK, READ, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
 import { FALL, PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
@@ -234,6 +234,13 @@ export function Walk() {
     let dead = false;
     let raf = 0;
     let hold = 0;
+    // The button walks him on its own until it is pressed again
+    let auto = false;
+    const setAuto = (on: boolean) => {
+      if (auto === on) return;
+      auto = on;
+      btn.setAttribute("aria-pressed", String(on));
+    };
     let shift = false;
     let lane: 0 | 1 = 0; // the path he has been asked to walk: 0 the career road, 1 the challenge path
     let laneAt = 0; // where he is between the two
@@ -285,7 +292,7 @@ export function Walk() {
     let laneHopAt = -1e9;
     let lastStep = 0;
     let lastFlash = -1e9;
-    let read = { w: 0, at: -1, pace: 1 };
+    let read = { w: 0, at: -1 };
     let pos = window.scrollY;
     let x = 0;
     let walk = 0;
@@ -334,6 +341,8 @@ export function Walk() {
       // Holding walks at a steady pace from a fractional position, so the stride stays smooth.
       const max = document.documentElement.scrollHeight - window.innerHeight;
       let atMax = window.scrollY >= max - 1;
+      if (auto && (game !== "off" || !onHome.current)) setAuto(false);
+      const going = hold || (auto ? 1 : 0);
       if (game !== "off") {
         // The run is counted on its own: past the pad there is no page left to scroll
         hold = 0;
@@ -358,12 +367,11 @@ export function Walk() {
         track.extend(bonus + 150);
         const waiting = ready && bonus >= RUN.start && now > sayUntil;
         if (rules.hidden === waiting) rules.hidden = !waiting;
-      } else if (hold && onHome.current) {
-        // Walking forward he slows to read each billboard on his path; running, he does not stop to read
+      } else if (going && onHome.current) {
+        // Walking forward he eases off a little at each billboard on his path, while the street slows right down
         // With reduced motion there is no run and no change of pace: one gentle speed the whole way
-        const slow = WALK_SPEED * read.pace;
-        const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : hold > 0 ? WALK_SPEED + (slow - WALK_SPEED) * read.w : WALK_SPEED;
-        pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
+        const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : going > 0 ? WALK_SPEED * (1 - READ.slow * read.w) : WALK_SPEED;
+        pos = Math.min(max, Math.max(0, pos + (going * pace * dt) / M_PER_PX));
         window.scrollTo(0, pos);
       } else if (game === "off") {
         // A phone's bounce past the end of the page is not a step back
@@ -394,6 +402,8 @@ export function Walk() {
       wasAtEnd = atEnd;
       // Still asking to walk once he is on the pad, whether the key was ever let go or not, gets a word from him,
       // and keeping on asking gets the run
+      // Walking on his own he stops at the pad: the run is only for those who ask for it
+      if (atEnd && auto) setAuto(false);
       if (atEnd && !reducedMotion) {
         if (hold > 0) {
           push += dt;
@@ -440,7 +450,7 @@ export function Walk() {
 
       // He runs while Shift is held with a walk key, or when the page is scrolled fast for a while
       if (dt > 0) speed += (Math.abs(x - was) / dt - speed) * Math.min(1, dt * 3);
-      const fast = reducedMotion ? 0 : (game === "run" && !ready) || (hold && shift) ? 1 : smooth(WALK_SPEED + 5, RUN_SPEED - 8, speed);
+      const fast = reducedMotion ? 0 : (game === "run" && !ready) || (going && shift) ? 1 : smooth(WALK_SPEED + 5, RUN_SPEED - 8, speed);
       run += (fast - run) * Math.min(1, dt * 8);
 
       // At the end both paths have brought him to his pad, and he keeps walking on it
@@ -470,6 +480,7 @@ export function Walk() {
         hopDir,
         hopFor,
       });
+      sound.current?.slow(scene.slowness);
 
       // The headline is gone within the first few strides, and the first sign takes its place
       const introShow = Math.max(0, Math.min(1, 1 - (x - 0.5) / 1.3));
@@ -543,7 +554,7 @@ export function Walk() {
       text(youEnd, you);
     };
 
-    // Controls: scroll, hold a key or the button to walk, Space or a tap to jump
+    // Controls: scroll or hold a key to walk, or let the button walk him; Space or a tap to jump
     const jump = () => {
       const now = performance.now();
       if (now - jumpAt > 520 && now < floorAt) jumpAt = now;
@@ -638,7 +649,7 @@ export function Walk() {
       overAt = performance.now();
       over.inert = false;
       over.classList.add("is-on");
-      // The keys now belong to the plate: Space or Enter runs again, Tab goes through its buttons
+      // The keys now belong to the plate: up, Space or Enter runs again, Tab goes through its buttons
       over.focus({ preventScroll: true });
     };
     const endRun = (why: Hit | "stop" | "edge") => {
@@ -771,18 +782,20 @@ export function Walk() {
           else if (!e.repeat) {
             // On the line any of his keys is the word to go, the walk key included
             if (ready) go();
-            // Running, he needs no walk key: left and right step across, Space jumps, down rolls
+            // Running, he needs no walk key, so the arrows are the whole game: left and right step across, up jumps,
+            // down rolls. Space still jumps for anyone who learnt it on the walk
             else if (steer) move(steer);
-            else if (e.code === "Space") jump();
+            else if (walkKey || e.code === "Space") jump();
             else if (BACK.includes(e.code)) roll();
           }
-        } else if (press) {
-          // Not straight away: Space was the jump key a moment ago
+        } else if (press || FORWARD.includes(e.code)) {
+          // Not straight away: up was the jump key a moment ago
           if (!e.repeat && !plateDue && performance.now() - overAt > 700) startRun();
         } else if (![...FORWARD, ...BACK, ...ACROSS, ...HOME].includes(e.code)) return;
         e.preventDefault();
         return;
       }
+      if (FORWARD.includes(e.code) || BACK.includes(e.code)) setAuto(false);
       if (FORWARD.includes(e.code)) {
         e.preventDefault();
         // Each fresh press at the pad asks again, for those who tap the key rather than hold it
@@ -809,6 +822,7 @@ export function Walk() {
     // At the end of the page the wheel has nothing left to scroll: there it asks for the run. On the run it does nothing
     const onWheel = (e: WheelEvent) => {
       if (!onHome.current) return;
+      if (e.deltaY) setAuto(false);
       if (game !== "off") {
         e.preventDefault();
         return;
@@ -837,25 +851,17 @@ export function Walk() {
     };
     const release = () => {
       hold = 0;
-      btn.classList.remove("is-down");
-    };
-    const press = () => {
-      hold = 1;
-      btn.classList.add("is-down");
     };
     const onPointerDown = (e: PointerEvent) => {
       shift = e.shiftKey;
-      btn.setPointerCapture(e.pointerId);
-      press();
+      setAuto(!auto);
     };
     const onBtnKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Enter" || e.code === "Space") {
-        press();
+        if (!e.repeat) setAuto(!auto);
         e.preventDefault();
+        e.stopPropagation();
       }
-    };
-    const onBtnKeyUp = (e: KeyboardEvent) => {
-      if (e.code === "Enter" || e.code === "Space") release();
     };
     const onStageClick = (e: MouseEvent) => {
       if (game === "off" && !isControl(e.target) && performance.now() - swipedAt > 400) jump();
@@ -868,12 +874,7 @@ export function Walk() {
     window.addEventListener("blur", release);
     window.addEventListener("resize", layout);
     btn.addEventListener("pointerdown", onPointerDown);
-    btn.addEventListener("pointerup", release);
-    btn.addEventListener("pointercancel", release);
-    btn.addEventListener("lostpointercapture", release);
     btn.addEventListener("keydown", onBtnKeyDown);
-    btn.addEventListener("keyup", onBtnKeyUp);
-    btn.addEventListener("blur", release);
     btn.addEventListener("contextmenu", noMenu);
     laneBtn.addEventListener("click", onLane);
     stage.addEventListener("click", onStageClick);
@@ -920,12 +921,7 @@ export function Walk() {
       window.removeEventListener("blur", release);
       window.removeEventListener("resize", layout);
       btn.removeEventListener("pointerdown", onPointerDown);
-      btn.removeEventListener("pointerup", release);
-      btn.removeEventListener("pointercancel", release);
-      btn.removeEventListener("lostpointercapture", release);
       btn.removeEventListener("keydown", onBtnKeyDown);
-      btn.removeEventListener("keyup", onBtnKeyUp);
-      btn.removeEventListener("blur", release);
       btn.removeEventListener("contextmenu", noMenu);
       laneBtn.removeEventListener("click", onLane);
       stage.removeEventListener("click", onStageClick);
@@ -981,9 +977,10 @@ export function Walk() {
         <main className="wk-main">
           <section className="wk-intro">
             <h1>I&apos;m Dzaka, a forward deployed engineer in Sydney.</h1>
+            <p>Walk with me to see my work!</p>
             <p>
-              Walk with me through the work. Past the crossing, a yellow path carries the{" "}
-              <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} /> days of my 15,000-steps-a-day challenge so far.
+              The site is inspired by my side obsession with daily walks! Currently doing a 15k steps a day challenge for
+              a year, and I&apos;m on day <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} />!
             </p>
             <p className="wk-keys">
               <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -1045,7 +1042,7 @@ export function Walk() {
               </Link>
               <button className="wk-btn wk-over-again" type="button">
                 Run again
-                <kbd className="wk-wide">Space</kbd>
+                <kbd className="wk-wide">↑</kbd>
               </button>
               <button className="wk-btn wk-over-pad" type="button">
                 Back to the walking pad
@@ -1054,6 +1051,21 @@ export function Walk() {
                 Back to the start
               </button>
             </div>
+            <p className="wk-credit">
+              The Opera House is based on{" "}
+              <a href="https://sketchfab.com/3d-models/sydney-opera-house-317b2d540f0a4f7e8d87dd3b0372712d" target="_blank" rel="noreferrer">
+                a model by Nick Reinhardt
+              </a>
+              , used under{" "}
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
+                CC BY 4.0
+              </a>
+              . The cars and cones are from{" "}
+              <a href="https://kenney.nl" target="_blank" rel="noreferrer">
+                Kenney
+              </a>
+              .
+            </p>
           </section>
         </main>
 
@@ -1078,7 +1090,7 @@ export function Walk() {
             <span>
               Cones are low.{" "}
               <span className="wk-wide">
-                Press <kbd>Space</kbd> to jump them.
+                Press <kbd>↑</kbd> to jump them.
               </span>
               <span className="wk-narrow">Tap to jump them.</span>
             </span>
@@ -1105,7 +1117,7 @@ export function Walk() {
           </p>
           <p className="wk-rules-go">
             <span className="wk-wide">
-              Press <kbd>Space</kbd> to start.
+              Press <kbd>↑</kbd> to start.
             </span>
             <span className="wk-narrow">Tap to start.</span>
           </p>
@@ -1116,9 +1128,10 @@ export function Walk() {
           Walk the yellow path →
         </button>
 
-        <button className="wk-walkbtn" type="button">
+        <button className="wk-walkbtn" type="button" aria-pressed="false">
           <WalkerIcon />
-          Hold to walk
+          <span className="wk-walk-go">Walk for me</span>
+          <span className="wk-walk-stop">Stop walking</span>
         </button>
 
         <div className="wk-hud">
