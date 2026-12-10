@@ -9,7 +9,7 @@ export const profile = {
   links: {
     github: "https://github.com/Dzaka-athif",
     linkedin: "https://www.linkedin.com/in/dzaka-athif-a06334205/",
-    tiktok: "https://www.tiktok.com/@randomlife1804",
+    tiktok: "https://www.tiktok.com/@walkingengineer354",
   },
   tiktokName: "Walking Engineer",
 };
@@ -123,7 +123,7 @@ export const projects: Entry[] = [
     tags: ["Next.js", "three.js", "Tailwind"],
     points: [
       "Two paths you walk up by scrolling, seen from behind me. The white one is my career, with the work on signs either side. The yellow one runs beside it, a step across: my 15,000-steps-a-day challenge, with one bar across the path for each day, as long as that day's steps.",
-      "3D pixel art in three.js: a low-resolution render with outlines and dithering. The walker is built from boxes in code, modelled on me, and my team is the same model in other clothes.",
+      "3D pixel art in three.js: a low-resolution render with outlines and dithering. The walker, the trees and the cars are voxel models sculpted in code. The walker is modelled on me, and my team is the same model in other clothes.",
       "The first version, a pixel-art house with furniture from Kenney's CC0 Furniture Kit, is still at dzakaathif.com/house.",
     ],
     link: "https://github.com/Dzaka-athif/dzakaathif-website-resume",
@@ -151,14 +151,14 @@ export const projects: Entry[] = [
   },
   {
     title: "Walking Engineer",
-    role: "TikTok · @randomlife1804",
+    role: "TikTok · @walkingengineer354",
     period: "Since Aug 2026",
     tags: ["TikTok", "Walking"],
     streakSince: "2026-08-18",
     streakLabel: "days into walking 15,000 steps a day for a year",
     streakFallback: 115,
     points: ["Short videos about walking every day: the routes, the step counts and keeping the challenge going."],
-    link: "https://www.tiktok.com/@randomlife1804",
+    link: "https://www.tiktok.com/@walkingengineer354",
   },
 ];
 
@@ -189,7 +189,7 @@ export const hobbies: Entry[] = [
       "Aiming for 15,000 steps a day for a year. Four short days so far, each made up the day before or after.",
       "I post the walks on TikTok as Walking Engineer.",
     ],
-    link: "https://www.tiktok.com/@randomlife1804",
+    link: "https://www.tiktok.com/@walkingengineer354",
   },
   {
     title: "Gym",

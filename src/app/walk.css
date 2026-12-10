@@ -100,6 +100,30 @@
   text-decoration-color: color-mix(in oklab, var(--white) 45%, transparent);
   transition: text-decoration-color 0.18s var(--ease);
 }
+.wk-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 2px solid color-mix(in oklab, var(--white) 45%, transparent);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.18s var(--ease);
+}
+.wk-sound:hover,
+.wk-sound[aria-pressed="true"] {
+  border-color: var(--sign);
+}
+.wk-sound svg {
+  width: 1rem;
+  height: 1rem;
+}
+.wk-bar nav {
+  align-items: center;
+}
 .wk-bar nav a:hover {
   text-decoration-color: var(--sign);
 }
@@ -148,6 +172,8 @@
   color: var(--ink-2);
 }
 .wk-keys {
+  max-width: none !important;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -410,45 +436,6 @@
   }
 }
 
-.wk-signal {
-  position: absolute;
-  z-index: 6;
-  top: calc(var(--top) + 0.9rem);
-  right: var(--pad);
-  display: grid;
-  gap: 5px;
-  padding: 6px;
-  background: var(--ink);
-}
-.wk-signal svg {
-  display: block;
-  width: 2.1rem;
-  height: 2.1rem;
-  background: #23272b;
-  color: #3a3f45;
-  transition:
-    color 0.2s,
-    background-color 0.2s;
-}
-.wk-signal svg path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.wk-signal svg circle {
-  fill: currentColor;
-}
-.wk-signal:not(.is-walking) .wk-wait {
-  color: var(--stop);
-  background: #33110d;
-}
-.wk-signal.is-walking .wk-go {
-  color: var(--go);
-  background: #0c2a18;
-}
-
 .wk-walkbtn {
   position: absolute;
   z-index: 6;
@@ -558,6 +545,9 @@
 .wk-count i.is-over {
   background: var(--sign);
 }
+.wk-count em {
+  font-style: normal;
+}
 .wk-count b {
   font-weight: 500;
   color: var(--sign);
@@ -659,13 +649,13 @@
   .wk-app {
     height: 3.6rem;
   }
-  /* The signs use the top of the screen, so the signal moves down beside the readout */
-  .wk-signal {
-    top: auto;
-    right: auto;
-    left: var(--pad);
-    bottom: calc(var(--hud) + 1rem);
-    grid-auto-flow: column;
+  /* The résumé gets a row to itself, the other two share the next */
+  .wk-doors .wk-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .wk-doors .wk-btn-solid {
+    flex-basis: 100%;
   }
 }
 
@@ -713,7 +703,6 @@
 }
 .wk.is-flat .wk-keys,
 .wk.is-flat .wk-canvas,
-.wk.is-flat .wk-signal,
 .wk.is-flat .wk-walkbtn,
 .wk.is-flat .wk-lanebtn,
 .wk.is-flat .wk-hud {

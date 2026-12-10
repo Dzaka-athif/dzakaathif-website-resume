@@ -4,7 +4,10 @@ import { RenderPixelatedPass } from "three/examples/jsm/postprocessing/RenderPix
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { DitherShader } from "../pixelDither";
-import { COFFEE_X, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
+import { Figure } from "./Figure";
+import type { Outfit } from "./voxelFigure";
+import { CAR_BASE, CAR_SPECS, carBody, tree, type CarKind } from "./voxelProps";
+import { COFFEE_X, READ, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, MERGE, NIGHT, PUDDLES, RADARS, SPEED_LIMIT, STEP, WALK_SPEED, YEAR_DAYS, careerZ, dayX, pathZ, signs, steps, yellowZ, type Sign } from "@/walk/data";
 
 /* The street, in metres, drawn as 3D pixel art (the same low-resolution, outlined, dithered render as the house).
    x runs along the paths, the way he walks and the way the camera looks, so the path goes straight up the screen.
@@ -14,8 +17,6 @@ import { COFFEE_X, CREW, CROSSING, DAY_GAP, DOG_X, FORK, GOAL, KAMAY_DAY, LANE, 
 const INK = 0x1b1c22;
 const WHITE = 0xf4f1e8;
 const YELLOW = 0xf6c21c;
-const SKIN = 0xc48a5c;
-const HAIR = 0x17130f;
 const PATH_W = 0.66; // half the width of a path
 const PACE_AT = 7; // metres ahead of him that the pacing car settles
 const BOARD_W = 4.6; // metres across a billboard beside the path (a wider sign is wider in proportion)
@@ -38,186 +39,18 @@ function rng(seed: number) {
 }
 
 /** Where a sign's board stands. On the left it keeps clear of the career path. */
-type CarKind = "sedan" | "hatch" | "ute" | "van" | "bus";
-/** cab: where its middle is along the body, how long it is, how tall. */
-const CAR_SPECS: Record<CarKind, { len: number; wid: number; body: number; axle: number; cab: [number, number, number] }> = {
-  sedan: { len: 4.2, wid: 1.7, body: 0.5, axle: 0.75, cab: [-0.28, 2.15, 0.48] },
-  hatch: { len: 3.6, wid: 1.65, body: 0.52, axle: 0.65, cab: [-0.4, 2.3, 0.5] },
-  ute: { len: 4.9, wid: 1.8, body: 0.56, axle: 0.85, cab: [0.55, 1.7, 0.56] },
-  van: { len: 4.8, wid: 1.85, body: 0.75, axle: 0.9, cab: [-0.25, 4.2, 0.85] },
-  bus: { len: 9.6, wid: 2.3, body: 1.05, axle: 1.9, cab: [0, 9.6, 1.35] },
-};
-
 const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color, ...extra });
 
-/* ------------------------------------------------------------------ */
-/* The walker: a blocky figure on a small skeleton, with Dzaka's build from his walking pad videos
-   (broad shoulders, fitted tee, shorts above the knee, slides, short dark hair).
-   The team are the same figure in other clothes. He faces +x. */
+/* The walker and the team: one voxel figure (Figure.ts) in different clothes. */
 
-const L1 = 0.44; // thigh
-const L2 = 0.44; // shin
-const ANKLE = 0.06;
-
-export type Outfit = {
-  top: number;
-  /** How far the top's sleeves reach. */
-  sleeves: "none" | "short" | "long";
-  bottom: number;
-  legs: "shorts" | "long";
-  shoes: number;
-  /** Slides leave the heel and toes bare. */
-  slides?: boolean;
-  cap?: number;
-  hood?: boolean;
-  bag?: number;
-};
-
-const ME: Outfit = { top: WHITE, sleeves: "short", bottom: 0x1d1d22, legs: "shorts", shoes: 0x45464d, slides: true };
+const ME: Outfit = { top: WHITE, sleeves: "short", bottom: 0x1d1d22, legs: "shorts", shoes: 0x45464d, slides: true, watch: true };
 const TEAM: Outfit[] = [
   { top: 0x2f4f8f, sleeves: "long", bottom: 0x6f7480, legs: "long", shoes: 0xe9e6dc, bag: 0x3a3f4a }, // at work
   { top: 0x25252b, sleeves: "none", bottom: 0x8d9099, legs: "shorts", shoes: 0x1d1d22 }, // at the gym
   { top: 0xe5643c, sleeves: "short", bottom: 0x1d1d22, legs: "shorts", shoes: 0xe9e6dc, cap: 0x1d1d22 }, // on a run
   { top: 0x3f7f5a, sleeves: "long", bottom: 0x1d1d22, legs: "long", shoes: 0x45464d, hood: true }, // in a hoodie
 ];
-
-const mix = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
-
-class Figure {
-  readonly root = new THREE.Group();
-  private hips = new THREE.Group();
-  private torso = new THREE.Group();
-  private legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group }[] = [];
-  private arms: { shoulder: THREE.Group; elbow: THREE.Group }[] = [];
-
-  constructor(o: Outfit) {
-    const skin = lambert(SKIN);
-    const top = lambert(o.top);
-    const trim = lambert(mix(o.top, INK, 0.17)); // hems, collar and cuffs
-    const bottom = lambert(o.bottom);
-    const hem = lambert(mix(o.bottom, 0x8a8a8a, 0.28));
-    const shoes = lambert(o.shoes);
-    const sole = lambert(mix(o.shoes, 0xffffff, 0.55));
-    const hair = lambert(HAIR);
-    // depth (front to back), height, width (side to side)
-    const part = (d: number, h: number, w: number, mat: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), mat);
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      parent.add(m);
-      return m;
-    };
-    const long = o.legs === "long";
-
-    this.root.add(this.hips);
-    part(0.2, 0.2, 0.37, bottom, this.hips, 0, 0.03);
-
-    // Legs: index 0 is his right
-    [0.097, -0.097].forEach((z) => {
-      const hip = new THREE.Group();
-      hip.position.z = z;
-      this.hips.add(hip);
-      part(0.18, 0.22, 0.17, bottom, hip, 0, -0.11); // shorts leg
-      if (!long) part(0.185, 0.03, 0.175, hem, hip, 0, -0.21);
-      part(long ? 0.16 : 0.145, 0.24, long ? 0.15 : 0.135, long ? bottom : skin, hip, 0, -0.32);
-      const knee = new THREE.Group();
-      knee.position.y = -L1;
-      hip.add(knee);
-      part(long ? 0.15 : 0.12, 0.43, long ? 0.14 : 0.115, long ? bottom : skin, knee, 0, -0.215);
-      if (!long) part(0.08, 0.2, 0.125, skin, knee, -0.045, -0.15); // calf
-      const foot = new THREE.Group();
-      foot.position.y = -L2;
-      knee.add(foot);
-      if (o.slides) {
-        part(0.27, 0.035, 0.12, shoes, foot, 0.06, -ANKLE + 0.018);
-        part(0.22, 0.045, 0.1, skin, foot, 0.05, -ANKLE + 0.058);
-        part(0.1, 0.06, 0.125, shoes, foot, 0.09, -ANKLE + 0.062); // the strap
-      } else {
-        part(0.27, 0.025, 0.125, sole, foot, 0.06, -ANKLE + 0.012);
-        part(0.27, 0.07, 0.12, shoes, foot, 0.06, -ANKLE + 0.06);
-      }
-      this.legs.push({ hip, knee, foot });
-    });
-
-    this.hips.add(this.torso);
-    part(0.19, 0.25, 0.33, top, this.torso, 0, 0.2); // waist
-    part(0.2, 0.03, 0.34, trim, this.torso, 0, 0.088); // hem
-    part(0.22, 0.27, 0.45, top, this.torso, 0, 0.445); // chest and shoulders
-    part(0.14, 0.03, 0.17, trim, this.torso, 0, 0.587); // collar
-    part(0.1, 0.07, 0.11, skin, this.torso, 0, 0.61);
-    part(0.21, 0.22, 0.2, skin, this.torso, 0.01, 0.745); // head
-    for (const z of [0.048, -0.048]) part(0.012, 0.028, 0.035, hair, this.torso, 0.118, 0.75, z); // eyes
-    // Hair: a full, rounded top that comes down over the ears and the back of the neck
-    part(0.26, 0.09, 0.26, hair, this.torso, 0, 0.85);
-    part(0.2, 0.04, 0.2, hair, this.torso, -0.005, 0.91);
-    part(0.08, 0.2, 0.26, hair, this.torso, -0.1, 0.765);
-    for (const z of [0.115, -0.115]) part(0.19, 0.13, 0.03, hair, this.torso, -0.005, 0.79, z);
-    part(0.04, 0.07, 0.24, hair, this.torso, 0.115, 0.815);
-    if (o.cap !== undefined) {
-      const cap = lambert(o.cap);
-      part(0.27, 0.07, 0.27, cap, this.torso, 0, 0.9);
-      part(0.14, 0.025, 0.2, cap, this.torso, 0.19, 0.87);
-    }
-    if (o.hood) part(0.12, 0.2, 0.3, trim, this.torso, -0.15, 0.56);
-    if (o.bag !== undefined) {
-      part(0.13, 0.36, 0.29, lambert(o.bag), this.torso, -0.17, 0.37);
-      part(0.04, 0.14, 0.2, lambert(mix(o.bag, INK, 0.3)), this.torso, -0.245, 0.3);
-    }
-
-    [0.27, -0.27].forEach((z) => {
-      const shoulder = new THREE.Group();
-      shoulder.position.set(0, 0.53, z);
-      this.torso.add(shoulder);
-      part(0.15, 0.17, 0.12, o.sleeves === "none" ? skin : top, shoulder, 0, -0.065);
-      if (o.sleeves === "short") part(0.155, 0.03, 0.125, trim, shoulder, 0, -0.14);
-      const sleeve = o.sleeves === "long" ? top : skin;
-      part(0.11, 0.14, 0.1, sleeve, shoulder, 0, -0.21);
-      const elbow = new THREE.Group();
-      elbow.position.y = -0.28;
-      shoulder.add(elbow);
-      part(0.1, 0.25, 0.09, sleeve, elbow, 0, -0.125);
-      if (o.sleeves === "long") part(0.105, 0.03, 0.095, trim, elbow, 0, -0.24);
-      part(0.09, 0.09, 0.075, skin, elbow, 0, -0.29);
-      this.arms.push({ shoulder, elbow });
-    });
-  }
-
-  /** phi: where he is in the stride. w: 0 standing, 1 walking. half: half a step, in metres. */
-  pose(phi: number, w: number, half: number, run = 0) {
-    // Running is drawn large: a long reach, knees up, a deep lean, pumping arms, and both feet off the ground between strides
-    half *= 1 + 0.85 * run;
-    const hipH = lerp(0.868, 0.815 - 0.05 * run - (0.025 + 0.03 * run) * Math.cos(2 * phi), w);
-    const sway = Math.cos(phi) * w;
-    const flight = 0.13 * run * w * Math.abs(Math.cos(phi));
-    this.hips.position.y = hipH + ANKLE + flight;
-    this.hips.rotation.y = (0.1 + 0.14 * run) * sway;
-    this.torso.rotation.y = -(0.24 + 0.22 * run) * sway;
-    this.torso.rotation.z = -0.05 * w - 0.4 * run * w;
-
-    this.legs.forEach((leg, i) => {
-      const ph = phi + i * Math.PI;
-      // On the ground the foot travels back a full step; in the air it swings forward again.
-      const fx = w * half * Math.cos(ph) + (1 - w) * (i ? -0.04 : 0.04);
-      const lift = w * Math.max(0, -Math.sin(ph)) * (0.15 + 0.3 * run);
-      const dy = hipH - lift;
-      const dist = Math.hypot(fx, dy);
-      const d = Math.min(dist, L1 + L2 - 0.004);
-      const reach = Math.atan2(fx, dy);
-      const open = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
-      const bend = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1));
-      leg.hip.rotation.z = reach + open;
-      leg.knee.rotation.z = -bend;
-      leg.foot.rotation.z = -(reach + open - bend) - 0.5 * lift * Math.max(0, Math.sin(ph + 0.9));
-    });
-
-    this.arms.forEach((arm, i) => {
-      const swing = -(0.62 + 0.75 * run) * Math.cos(phi + i * Math.PI) * w;
-      arm.shoulder.rotation.z = swing + 0.25 * run * w;
-      arm.elbow.rotation.z = 0.12 + (0.5 + 1.15 * run) * w + 0.2 * Math.max(0, swing);
-    });
-  }
-}
 
 /** Where each of the team walks, relative to him: metres behind, metres to his right. */
 const CREW_SPOTS = [
@@ -245,7 +78,11 @@ type Board = {
   cz: number;
   /** Metres ahead of him at which it has left: the point its words fade and it is put away. */
   exit: number;
+  /** The same, as far as the top of the board staying under the header goes. */
+  exitTop: number;
   sink: number;
+  /** How many words it carries: he is given that long to read it. */
+  words: number;
 };
 
 export type WalkSceneOptions = {
@@ -260,7 +97,19 @@ export type WalkSceneOptions = {
 
 /** lane: 0 on the career road, 1 on the challenge path, between the two while he steps across. run: 0 walking, 1 running. */
 /** pace: how fast he is going, in metres a second (0 under reduced motion, which also stills the gags that hang on it). */
-export type Frame = { x: number; now: number; dt: number; walk: number; jumpAt: number; lane: number; run: number; pace: number };
+export type Frame = {
+  x: number;
+  now: number;
+  dt: number;
+  walk: number;
+  jumpAt: number;
+  lane: number;
+  run: number;
+  pace: number;
+  /** How far into reading a billboard he is, and which sign. */
+  read: number;
+  readAt: number;
+};
 
 export class WalkScene {
   readonly end: number;
@@ -285,6 +134,8 @@ export class WalkScene {
   private halfView = 1;
   private fov = 50;
   private gust = 0;
+  private gaze = 0;
+  private gazeUp = 0;
   private born = -1;
   private velS = 0;
   private dust!: THREE.InstancedMesh;
@@ -301,6 +152,8 @@ export class WalkScene {
 
   private me: Figure;
   private crew: { fig: Figure; k: number }[] = [];
+  /** When a speed camera last went off, for the page to give it a sound. */
+  flashAt = -1e9;
   private boards: (Board | null)[] = [];
   private hemi: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
@@ -311,7 +164,7 @@ export class WalkScene {
   private convoy = 0;
   private vel = 0;
   private bang = new THREE.Group();
-  private radars: { x: number; group: THREE.Group; right: boolean; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture; shown: number; flash: THREE.Mesh; light: THREE.PointLight; at: number }[] = [];
+  private radars: { x: number; group: THREE.Group; right: boolean; peak: number; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture; shown: number; flash: THREE.Mesh; light: THREE.PointLight; at: number }[] = [];
   private drops!: THREE.InstancedMesh;
   private dropSeeds: [number, number, number][] = [];
   private splash = { at: -1e9, x: 0 };
@@ -324,6 +177,8 @@ export class WalkScene {
   private car!: THREE.Group;
   private carGlow!: THREE.PointLight;
   private cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  /** Every voxel model carries its colours in the mesh, so they all share this one material. */
+  private voxMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private kamaySun: THREE.Mesh | null = null;
   private ibises: Ibis[] = [];
   private dots!: THREE.InstancedMesh;
@@ -406,11 +261,13 @@ export class WalkScene {
     this.buildDogWalker();
 
     // People
-    this.me = new Figure(ME);
+    this.me = new Figure(ME, this.voxMat);
     this.scene.add(this.me.root);
     TEAM.forEach((outfit, i) => {
-      const fig = new Figure(outfit);
+      const fig = new Figure(outfit, this.voxMat);
       fig.root.visible = false;
+      // The same model, but not all one height
+      fig.root.scale.setScalar([0.95, 1.03, 0.91, 0.99, 1.05][i % 5]);
       this.scene.add(fig.root);
       this.crew.push({ fig, k: i + 1 });
     });
@@ -423,6 +280,29 @@ export class WalkScene {
     this.ditherPass.uniforms.levels.value = 20;
     this.ditherPass.uniforms.strength.value = 0.8;
     this.composer.addPass(this.ditherPass);
+  }
+
+  /**
+   * The billboard on his path that he is close enough to read: how far into slowing for it he is (0 to 1),
+   * which sign it is, and the share of his walking pace that gives its words time.
+   */
+  reading(x: number, yellow: boolean) {
+    let w = 0;
+    let at = -1;
+    let pace = 1;
+    this.boards.forEach((b, i) => {
+      if (!b || (b.sign.lane === 1) !== yellow) return;
+      const to = Math.max(b.exit, 0.3) + 0.2;
+      const d = b.sign.x - x;
+      if (d < to - READ.out || d > to + READ.zone + READ.in) return;
+      const v = Math.min(smooth(to + READ.zone + READ.in, to + READ.zone, d), smooth(to - READ.out, to, d));
+      if (v > w) {
+        w = v;
+        at = i;
+        pace = clamp(READ.zone / (WALK_SPEED * (READ.base + READ.perWord * b.words)), READ.slowest, 0.5);
+      }
+    });
+    return { w, at, pace };
   }
 
   /* Building the street ------------------------------------------- */
@@ -634,6 +514,25 @@ export class WalkScene {
     this.slab(m1, to, mid - PATH_W - E, mid - PATH_W, 0.014, edge);
     this.slab(m1, to, mid + PATH_W, mid + PATH_W + E, 0.014, edge);
 
+    // Two fine lines along the path mark 15,000: a bar that reaches past them is a day over the goal
+    const goal = lambert(0x9a7400);
+    for (const dz of [-0.14, 0.14]) this.slab(FORK.to, m0, LANE + dz - 0.02, LANE + dz + 0.02, 0.009, goal);
+    // Every tenth day has a low marker standing between the two paths, so the days can be counted from either
+    const stand = lambert(INK);
+    for (let d = 10; d <= today; d += 10) {
+      const at = dayX(d);
+      if (at < FORK.to + 1 || at > m0 - 1) continue;
+      const label = this.lettering(String(d), "#f6c21c", "#1b1c22");
+      const h = 0.44;
+      const w = h * label.aspect;
+      this.box(0.05, h + 0.06, w + 0.06, stand, at, 0.2 + h / 2, LANE / 2).castShadow = true;
+      for (const dz of [-w / 2 + 0.05, w / 2 - 0.05]) this.box(0.04, 0.2, 0.04, stand, at, 0.1, LANE / 2 + dz);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), label.mat);
+      face.rotation.y = -Math.PI / 2;
+      face.position.set(at - 0.027, 0.2 + h / 2, LANE / 2);
+      this.add(face);
+    }
+
     // One raised bar across it per day: the longer the bar, the more steps that day
     const last = Math.min(YEAR_DAYS, today + 70);
     const ink = new THREE.Color(INK);
@@ -661,7 +560,8 @@ export class WalkScene {
         this.dotOf[d] = { index: -1, r: 0 };
         continue;
       }
-      const r = s !== undefined ? 0.16 + 0.42 * clamp((s - GOAL) / 8000, 0, 1) : d <= today ? 0.14 : 0.07;
+      // Most days land between 15,000 and 18,000, so the scale opens out there to tell them apart
+      const r = s !== undefined ? 0.14 + 0.44 * clamp((s - GOAL) / 8500, 0, 1) ** 0.6 : d <= today ? 0.14 : 0.07;
       this.dotOf[d] = { index: n, r };
       this.placeDot(dots, n, d, r, 1);
       dots.setColorAt(n, s !== undefined ? ink : d <= today ? pending : future);
@@ -723,7 +623,9 @@ export class WalkScene {
         cy: 0,
         cz: 0,
         exit: -2,
+        exitTop: 0,
         sink: -1,
+        words: `${s.title} ${s.body}`.trim().split(/\s+/).length,
       };
       this.add(group);
       this.boards.push(b);
@@ -772,6 +674,14 @@ export class WalkScene {
       // Career signs stand either side of the road until the challenge path joins it, then keep to its left;
       // the challenge's own signs stand to the right of its path
       b.cz = side < 0 ? -half - 0.75 : lane || b.sign.far ? LANE + half + 0.6 : half + 1.05;
+      // How close he can come before the top of the board would slide under the header
+      const tan = Math.tan((this.fov * Math.PI) / 360);
+      b.exitTop = Math.max(
+        ...[this.rigWalk, this.rigRest].map((r) => {
+          const up = Math.atan(tan * 0.8) - Math.atan2(r.cy - r.ty, r.back + r.ahead);
+          return (bottom + h + 0.1 - r.cy) / Math.tan(Math.max(0.03, up)) - r.back;
+        }),
+      );
     }
     b.w = w;
     b.cy = bottom + h / 2;
@@ -904,64 +814,24 @@ export class WalkScene {
     }
 
     // Street trees: on the far verge, and along the right of the footpath, so he walks up an avenue
-    const trunk = lambert(0x6d4c33);
     const soil = lambert(0x5a4636);
-    const pale = lambert(0xd8d0bd);
-    const green = [lambert(0x3f8f4a), lambert(0x58a857), lambert(0x2f6f45), lambert(0x6f8f52), lambert(0x86a05e)];
-    const bloom = [lambert(0x9a7fd1), lambert(0xb9a2e6)];
-    const frond = lambert(0x4f9a4a);
-    const planter = lambert(0x8d9099);
+    // Three of each kind are sculpted; each tree in the street is one of them, turned and scaled a little
+    const grown = new Map<number, THREE.BufferGeometry>();
     const grow = (kind: number, x: number, z: number) => {
-      const b = (w: number, h: number, d: number, m: THREE.Material, dx: number, y: number, dz = 0) => {
-        this.box(w, h, d, m, x + dx, y, z + dz).castShadow = true;
-      };
       const j = rnd();
-      if (kind === 0) {
-        // Plane tree: a boxy crown
-        const h = 1.8 + Math.floor(j * 3) * 0.4;
-        const r = 1.9 + Math.floor(rnd() * 3) * 0.3;
-        b(0.32, h, 0.32, trunk, 0, h / 2);
-        b(r, r * 0.8, r, green[0], 0, h + r * 0.4);
-        b(r * 0.62, r * 0.45, r * 0.62, green[1], 0.1, h + r, -0.1);
-      } else if (kind === 1) {
-        // Jacaranda, in flower as it is in a Sydney spring
-        const h = 2 + j * 0.6;
-        b(0.3, h, 0.3, trunk, 0, h / 2);
-        b(3.1, 0.9, 3.1, bloom[0], 0, h + 0.45);
-        b(2.1, 0.6, 2.1, bloom[1], 0.15, h + 1.2, -0.1);
-        b(1.1, 0.4, 1.1, bloom[0], -0.2, h + 1.7, 0.2);
-      } else if (kind === 2) {
-        // Gum: a tall pale trunk and an open olive crown
-        const h = 3.4 + j * 1.2;
-        b(0.26, h, 0.26, pale, 0, h / 2);
-        b(2, 1, 1.7, green[3], 0.2, h + 0.3, 0.3);
-        b(1.5, 0.9, 1.6, green[4], -0.3, h + 1, -0.4);
-        b(1.1, 0.7, 1, green[3], 0.5, h + 1.6, -0.1);
-      } else if (kind === 3) {
-        // Palm
-        const h = 4.6 + j * 1.4;
-        b(0.3, h * 0.5, 0.3, trunk, 0, h * 0.25);
-        b(0.24, h * 0.5, 0.24, trunk, 0.05, h * 0.75);
-        b(0.5, 0.36, 0.5, frond, 0.05, h + 0.1);
-        b(3.2, 0.12, 0.44, frond, 0.05, h + 0.28);
-        b(0.44, 0.12, 3.2, frond, 0.05, h + 0.28);
-        for (const [dx, dz] of [
-          [1.75, 0],
-          [-1.75, 0],
-          [0, 1.75],
-          [0, -1.75],
-        ]) b(dx ? 0.5 : 0.44, 0.12, dz ? 0.5 : 0.44, frond, 0.05 + dx, h + 0.04, dz);
-      } else if (kind === 4) {
-        // Cypress
-        const h = 2.6 + j;
-        b(0.24, 0.7, 0.24, trunk, 0, 0.35);
-        b(1, h, 1, green[2], 0, 0.7 + h / 2);
-        b(0.6, 0.9, 0.6, green[2], 0, 0.7 + h + 0.45);
-      } else {
-        // A shrub in a planter
-        b(1.1, 0.5, 1.1, planter, 0, 0.25);
-        b(0.9, 0.7, 0.9, green[1], 0, 0.85);
+      const k = kind === 0 ? rnd() : j * 7.3;
+      const variant = kind * 3 + Math.floor(j * 3);
+      let geo = grown.get(variant);
+      if (!geo) {
+        geo = tree(kind, 1 + Math.floor(j * 3));
+        grown.set(variant, geo);
       }
+      const m = new THREE.Mesh(geo, this.voxMat);
+      m.position.set(x, 0, z);
+      m.rotation.y = Math.floor(k * 4) * (Math.PI / 2);
+      m.scale.setScalar(0.92 + ((k * 13) % 1) * 0.2);
+      m.castShadow = true;
+      this.add(m);
     };
     const kinds = { verge: [0, 2, 3, 1, 0, 2, 4], footpath: [0, 1, 0, 5, 3, 1, 4, 2] };
     for (const z of [KERB - 7.7, PAVE - 1.1]) {
@@ -969,7 +839,7 @@ export class WalkScene {
         const list = z < 0 ? kinds.verge : kinds.footpath;
         const kind = list[Math.floor(rnd() * list.length)];
         // No tree stands in front of, or under, a billboard on that side
-        const boarded = z > 0 && signs.some((s) => s.side > 0 && (s.lane === 1 || s.far) && x > s.x - 5 && x < s.x + 6.5);
+        const boarded = z > 0 && signs.some((s) => s.side > 0 && x > s.x - 7.5 && x < s.x + (s.lane === 1 || s.far ? 6.5 : 2.5));
         if (!boarded && (z < 0 || x < CROSSING.from - 2 || x > CROSSING.to + 2)) {
           if (z > 0 && kind !== 5) this.slab(x - 0.7, x + 0.7, z - 0.7, z + 0.7, 0.004, soil);
           grow(kind, x, z);
@@ -1102,42 +972,12 @@ export class WalkScene {
   /** A boxy vehicle, facing +x. */
   private makeCar(kind: CarKind, color: number, upper = color) {
     const car = new THREE.Group();
-    const { len, wid, body, axle, cab } = CAR_SPECS[kind];
-    const [cx, cl, ch] = cab;
-    const paint = lambert(color);
-    const glass = lambert(0x23272f);
-    const under = lambert(0x2a2d33);
-    const base = 0.34;
-    const top = base + body;
+    const { len, wid, body } = CAR_SPECS[kind];
+    const base = CAR_BASE;
     const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z = 0) => this.box(w, h, d, m, x, y, z, car);
-    part(len, body, wid, paint, 0, base + body / 2).castShadow = true;
-    part(len - 0.1, 0.14, wid - 0.04, under, 0, base - 0.05);
-    if (kind === "van" || kind === "bus") {
-      part(cl, ch, wid, lambert(upper), cx, top + ch / 2).castShadow = true;
-      part(cl - 0.6, ch * 0.42, wid + 0.02, glass, cx, top + ch * 0.56); // windows down both sides
-      part(0.04, ch * 0.5, wid - 0.3, glass, cx + cl / 2 + 0.005, top + ch * 0.55); // windscreen
-      part(0.04, ch * 0.4, wid - 0.4, glass, cx - cl / 2 - 0.005, top + ch * 0.6);
-    } else {
-      part(cl, ch, wid - 0.2, glass, cx, top + ch / 2).castShadow = true;
-      part(cl - 0.15, 0.08, wid - 0.16, paint, cx, top + ch + 0.03);
-    }
-    if (kind === "ute") {
-      // The tray: from behind the cab to the tail
-      const tl = len / 2 + cx - cl / 2 - 0.05;
-      const tx = -len / 2 + tl / 2 + 0.03;
-      for (const z of [-1, 1]) part(tl, 0.26, 0.08, paint, tx, top + 0.13, z * (wid / 2 - 0.04));
-      part(0.08, 0.26, wid, paint, -len / 2 + 0.04, top + 0.13);
-      part(tl - 0.1, 0.03, wid - 0.16, under, tx, top + 0.02);
-    }
-    const tyre = lambert(INK);
-    const hub = lambert(0xb9bcc2);
-    const r = kind === "bus" ? 0.82 : 0.62;
-    for (const x of [-(len / 2 - axle), len / 2 - axle]) {
-      for (const z of [-(wid / 2 - 0.09), wid / 2 - 0.09]) {
-        part(r, r, 0.26, tyre, x, r / 2 + 0.02, z);
-        part(r * 0.48, r * 0.48, 0.28, hub, x, r / 2 + 0.02, z);
-      }
-    }
+    const shell = new THREE.Mesh(carBody(kind, color, upper), this.voxMat);
+    shell.castShadow = true;
+    car.add(shell);
     const tail = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
     const ty = base + body * 0.6;
     const lz = wid / 2 - 0.29;
@@ -1293,8 +1133,22 @@ export class WalkScene {
     const fz = 1.05;
     this.box(0.44, 0.05, 0.44, dark, dx - 0.2, 0.025, fz).castShadow = true;
     this.box(0.05, 1.15, 0.05, dark, dx - 0.2, 0.6, fz).castShadow = true;
-    this.box(0.12, 0.62, 0.62, dark, dx - 0.26, 1.3, fz).castShadow = true;
-    this.box(0.04, 0.5, 0.5, lambert(0x8d9099), dx - 0.33, 1.3, fz);
+    // Its round cage, with the blades showing through the front
+    const round = (r: number, depth: number, mat: THREE.Material, at: number) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 16), mat);
+      m.rotation.z = Math.PI / 2;
+      m.position.set(at, 1.34, fz);
+      this.into!.add(m);
+      return m;
+    };
+    round(0.36, 0.13, dark, dx - 0.26).castShadow = true;
+    round(0.31, 0.02, lambert(0xaab0ba), dx - 0.33);
+    const blade = lambert(0x3a3f4a);
+    for (let i = 0; i < 3; i++) {
+      const b = this.box(0.012, 0.56, 0.13, blade, dx - 0.344, 1.34, fz);
+      b.rotation.x = (i * Math.PI) / 3 + 0.3;
+    }
+    round(0.075, 0.03, dark, dx - 0.35);
     this.into = null;
   }
 
@@ -1422,9 +1276,9 @@ export class WalkScene {
       light.position.set(x - 1.2, 4.2, 0.6);
       group.add(light);
       this.into = null;
-      const radar = { x, group, right: i > 0, ctx: cv.getContext("2d")!, tex, shown: -1, flash, light, at: -1e9 };
+      const radar = { x, group, right: i > 0, peak: -1, ctx: cv.getContext("2d")!, tex, shown: -1, flash, light, at: -1e9 };
       this.radars.push(radar);
-      this.drawRadar(radar, 0);
+      this.drawRadar(radar, -1);
     });
   }
 
@@ -1434,6 +1288,14 @@ export class WalkScene {
     const over = kmh > SPEED_LIMIT;
     c.fillStyle = "#101010";
     c.fillRect(0, 0, 64, 64);
+    r.tex.needsUpdate = true;
+    if (kmh < 0) {
+      // Nothing in range: two dim bars
+      c.fillStyle = "#1f3a26";
+      c.fillRect(19, 18, 10, 4);
+      c.fillRect(35, 18, 10, 4);
+      return;
+    }
     c.fillStyle = over ? "#ff4020" : "#40ff60";
     // The number, in seven-segment figures
     const SEG = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"];
@@ -1520,7 +1382,7 @@ export class WalkScene {
     const steam = new THREE.MeshBasicMaterial({ color: 0xffffff });
     for (let i = 0; i < 3; i++) this.steam.push(this.box(0.1, 0.1, 0.1, steam, 0.15, 1.5, -0.5, g));
 
-    const barista = new Figure({ top: 0x2b2b33, sleeves: "short", bottom: 0x3a3f4a, legs: "long", shoes: 0x1d1d22, cap: 0xc8452f });
+    const barista = new Figure({ top: 0x2b2b33, sleeves: "short", bottom: 0x3a3f4a, legs: "long", shoes: 0x1d1d22, cap: 0xc8452f }, this.voxMat);
     barista.pose(0, 0, STEP / 2);
     barista.root.position.set(0.85, 0, 0.1);
     barista.root.rotation.y = Math.PI;
@@ -1531,7 +1393,7 @@ export class WalkScene {
   private buildDogWalker() {
     if (DOG_X > this.end - 30) return;
     const group = new THREE.Group();
-    const fig = new Figure({ top: 0xd9a441, sleeves: "long", bottom: 0x3a4a6b, legs: "long", shoes: 0xe9e6dc });
+    const fig = new Figure({ top: 0xd9a441, sleeves: "long", bottom: 0x3a4a6b, legs: "long", shoes: 0xe9e6dc }, this.voxMat);
     group.add(fig.root);
     const dog = new THREE.Group();
     dog.position.set(1.05, 0, -0.5);
@@ -1569,8 +1431,12 @@ export class WalkScene {
     const kmh = Math.round(f.pace * 3.6);
     for (const r of this.radars) {
       const d = r.x - x;
-      if (d < 90 && d > -8 && kmh !== r.shown) this.drawRadar(r, kmh);
-      if (prev < r.x && x >= r.x && kmh > SPEED_LIMIT + 8) r.at = now;
+      // It reads him over the last stretch before it and holds the fastest it saw; until then it is dark
+      if (d > 18 || d < -40) r.peak = -1;
+      else if (d > 0.5) r.peak = Math.max(r.peak, kmh);
+      const show = this.opts.reducedMotion ? -1 : r.peak;
+      if (show !== r.shown) this.drawRadar(r, show);
+      if (prev < r.x && x >= r.x && r.peak > SPEED_LIMIT) r.at = this.flashAt = now;
       const p = (now - r.at) / 260;
       const on = p >= 0 && p < 1;
       r.flash.visible = on && (p < 0.35 || p > 0.55);
@@ -1640,11 +1506,11 @@ export class WalkScene {
     // Standing at either end, it sits a little lower and looks more level.
     this.rigRest = { ...this.rigWalk, cy: this.rigWalk.cy - 0.8, ty: this.rigWalk.ty + 0.4 };
     for (const b of this.boards) if (b) this.layoutBoard(b);
-    // The second speed sign stands right of the yellow path where there is room, and left of the career road on a narrow screen
+    // The speed signs stand out to the right where there is room, and left of the career road on a narrow screen
     for (const r of this.radars) {
-      const out = r.right && !this.overhead;
-      r.group.position.z = out ? LANE + 1.45 : -2.05;
-      r.light.position.z = out ? -0.6 : 0.6;
+      const z = this.overhead ? -2.05 : r.right ? LANE + 1.45 : 4.6;
+      r.group.position.z = z;
+      r.light.position.z = z > 0 ? -0.6 : 0.6;
     }
   }
 
@@ -1695,7 +1561,8 @@ export class WalkScene {
     this.sun.position.set(x + 8 - 30, 21, 1 - 33);
     this.sun.target.position.set(x + 8, 0, 1);
 
-    this.setNight(1 - smooth(NIGHT.out0, NIGHT.out1, x));
+    // The page opens just before sunrise, with light enough to read by, and is in full morning a little way up the street
+    this.setNight(NIGHT.first * (1 - smooth(NIGHT.out0, NIGHT.out1, x)));
 
     // A board he has passed takes its words with it: beside the path it drops into the ground, over the path it lifts away
     for (const b of this.boards) {
@@ -1706,10 +1573,17 @@ export class WalkScene {
         // Only the boards over the path he is on are up, and one lifts away before it is wider than the frame
         if (d < 24 && d > -3) b.exit = Math.max(-1.4, (Math.abs(b.cz - camZ) + b.w / 2 + 0.15) / this.halfView - this.rigWalk.back);
         sink = Math.max(smooth(b.exit + 1.2, b.exit, d), smooth(0.15, 0.85, Math.abs(f.lane - b.sign.lane)));
+        // The first board would hang behind the opening words, so it comes down as he sets off and they clear
+        if (b === this.boards[0]) sink = Math.max(sink, 1 - smooth(0.6, 2.4, x));
       } else {
-        // Beside the path a board he has passed drops flat on its back, like a target he has knocked over,
-        // so nothing he has read stands between him and the camera
-        sink = smooth(0.6, -2.6, d);
+        // Beside the path a board drops flat on its back as he passes, like a target he has knocked over, so nothing
+        // he has read stands between him and the camera. It goes while it is still whole in the frame: a tall one
+        // before its top reaches the header, and one across the other path before its far edge reaches the side.
+        if (d < 24 && d > -4) {
+          const reach = Math.abs(b.cz - camZ) + b.w / 2 + 0.25;
+          b.exit = Math.max(0.6, b.exitTop, reach / (this.halfView * 0.95) - rig.back);
+        }
+        sink = smooth(b.exit, b.exit - 2.4, d);
       }
       if (sink === b.sink) continue;
       b.sink = sink;
@@ -1735,6 +1609,13 @@ export class WalkScene {
     const ground = ROAD_Y * dip + PAD_H * smooth(this.end - 0.75, this.end - 0.55, x);
 
     this.me.pose(phi, walk, STEP / 2, f.run);
+    // He looks at the billboard he is reading: across at one beside the path, up at one that spans it
+    const board = f.readAt >= 0 ? this.boards[f.readAt] : null;
+    const across = board && !this.overhead ? -Math.atan2(board.cz - this.z, Math.max(1, board.sign.x - x)) : 0;
+    const turnBy = Math.min(1, f.dt * 6);
+    this.gaze += (clamp(across, -1.1, 1.1) * f.read - this.gaze) * turnBy;
+    this.gazeUp += ((board && this.overhead ? 0.32 : 0) * f.read - this.gazeUp) * turnBy;
+    this.me.look(this.gaze, this.gazeUp);
     const up = hop(0);
     this.me.root.position.set(x, ground + up, z);
     // Each footfall kicks up a little dust behind him, and so does landing from a jump

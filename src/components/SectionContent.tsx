@@ -120,7 +120,7 @@ export function SectionContent({ id }: { id: SectionId }) {
             <li>
               <span className="text-ink-dim">TikTok · </span>
               <a className="underline decoration-2 underline-offset-4" href={profile.links.tiktok} target="_blank" rel="noreferrer">
-                {profile.tiktokName} (@randomlife1804)
+                {profile.tiktokName} (@walkingengineer354)
               </a>
               <span className="text-ink-dim">, my daily walks</span>
             </li>

@@ -5,7 +5,7 @@ import { BackToHouse, ResumeOverlay } from "@/components/ResumeOverlay";
 export default function ResumeModal() {
   return (
     <ResumeOverlay>
-      <ResumeContent footer={<BackToHouse />} />
+      <ResumeContent over footer={<BackToHouse />} />
     </ResumeOverlay>
   );
 }

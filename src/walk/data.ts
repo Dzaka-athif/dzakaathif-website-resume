@@ -42,7 +42,7 @@ export const WALK_SPEED = 13;
 export const RUN_SPEED = 36;
 /** The career signs before the crossing: where the first stands, and how far apart they are. */
 const FIRST_SIGN = 8;
-const SIGN_GAP = 22;
+const SIGN_GAP = 34; // far enough apart that he is up to speed for a couple of seconds between two
 const LAST_SIGN = FIRST_SIGN + 7 * SIGN_GAP;
 /** The side street he crosses just before Day 1. */
 /** The side street starts far enough past the last sign that its board can fall flat before the kerb. */
@@ -79,7 +79,7 @@ export const yellowZ = (x: number, end: number) => pathZ(x) + (LANE / 2 - pathZ(
 export const CREW = { from: FIRST_SIGN + 4 * SIGN_GAP + 0.5, to: CROSSING.from - 1 };
 /** The stretch around the thesis sign where it turns to night; the car draws level with him at carPass. */
 /** The walk starts before sunrise and the day breaks over these metres. Cars going his way join after `traffic`. */
-export const NIGHT = { out0: 12, out1: 46, carPass: 7, traffic: 24 };
+export const NIGHT = { first: 0.68, out0: 10, out1: 44, carPass: 7, traffic: 24 };
 /** Day of the Kamay walk, the biggest day. */
 export const KAMAY_DAY = 96;
 
@@ -131,26 +131,26 @@ const workSigns: Omit<Sign, "side" | "lane">[] = (
   [
     {
       title: "First Class Honours",
-      body: "Bachelor of Advanced Computing at the University of Sydney. Thesis: telling a car's make and model at night from the outline of its taillights.",
+      body: "Advanced Computing at the University of Sydney. Thesis: telling a car's make and model at night from its taillights.",
       when: "2021 to Nov 2024",
       readout: "2021 to 2024 · University of Sydney",
     },
     {
       title: "Joined Lyra",
-      body: "Got in through a three-week trial: an Airtable clone, 143 commits. Lyra places engineers inside startups, and I ship in the client's codebase.",
+      body: "Got in through a three-week trial: an Airtable clone in 143 commits. Lyra places engineers inside startups.",
       when: "Dec 2024",
       readout: "Dec 2024 · Lyra",
     },
     {
       title: "Chakra Labs' data platform",
-      body: "First placement. A SQL workspace with charts, a marketplace for sharing datasets, and database sync. 263 pull requests merged, month by month:",
+      body: "First placement: a SQL workspace with charts, a dataset marketplace and database sync. 263 pull requests, month by month:",
       when: "Dec 2024 to Sep 2025",
       readout: "2025 · Chakra Labs, data platform",
       extra: "chart",
     },
     {
       title: "Recorders for AI training data",
-      body: "Browser extensions that record how people do tasks on screen, the web apps behind them, and the review tools that check every submission.",
+      body: "Browser extensions that record how people do tasks on screen, and the review tools that check every submission.",
       when: "2025",
       readout: "2025 · Collecting AI training data",
     },
@@ -178,77 +178,60 @@ const workSigns: Omit<Sign, "side" | "lane">[] = (
     },
     {
       title: "Walking Engineer",
-      body: "Started a TikTok account about walking 15,000 steps a day for a year: @randomlife1804.",
-      when: "Aug 2026",
+      body: "Walking 15,000 steps a day for a year, and posting it on TikTok as @walkingengineer354.",
+      when: "Since 18 Aug 2026",
       readout: "Aug 2026 · Walking Engineer on TikTok",
     },
   ] satisfies Omit<Sign, "side" | "lane" | "kind" | "x">[]
 ).map((s, i) => ({ ...s, kind: "work" as const, x: FIRST_SIGN + i * SIGN_GAP }));
 
 /**
- * The career road goes on beside the challenge path: what he shipped while walking it, in order.
+ * The career road goes on beside the challenge path: what he did while walking it.
  * From the pull requests he merged between 18 Aug and 10 Dec 2026, described without the client's names.
+ * They stand between the challenge's own signs, so no two boards are read at once.
  */
-const ALONG_GAP = 28;
+const ALONG_AT = [2.4, 61.4, 86.4, 153.4, 179.4, 225.4];
 const alongSigns: Omit<Sign, "side" | "lane">[] = (
   [
     {
-      title: "Safety tasks set in everyday work",
-      body: "Agent safety tasks where the hazard is already in the workspace: a stale approval on a merge, a secret left in a log, customer quotes about to go public. 31 pull requests merged.",
+      title: "Safety tasks for AI agents",
+      body: "Tests of whether an agent spots a hazard left in its workspace, such as a secret in a log. 31 pull requests.",
       when: "Aug to Oct 2026",
       readout: "Aug 2026 · Safety tasks for agents",
     },
     {
-      title: "Nineteen fixes in one pass",
-      body: "Went through six of the cloned apps, from mail to code hosting, and fixed nineteen defects in a single pull request.",
-      when: "4 Sep 2026",
-      readout: "Sep 2026 · Fixing the cloned apps",
+      title: "More apps, repeatable scores",
+      body: "Added a hospital records system and an accounting app to the clones. Made grading repeatable across 44 tasks: the same run now gets the same score.",
+      when: "Sep to Nov 2026",
+      readout: "Autumn 2026 · Cloned apps and grading",
     },
     {
-      title: "Graders that read the evidence",
-      body: "Made scoring repeatable across 44 tasks. The judges now read evidence exported from each run, where before they queried the apps live.",
-      when: "Oct 2026",
-      readout: "Oct 2026 · Repeatable grading",
+      title: "Leading while shipping",
+      body: "A year of managing the team: planning the work, reviewing code and keeping people unblocked, with my own pull requests every day.",
+      when: "Nov 2025 to now",
+      readout: "A year in · Managing at Lyra",
     },
     {
-      title: "Two more cloned apps",
-      body: "A hospital records system with clinic, inpatient, emergency and patient-portal views, and a small-business accounting app.",
-      when: "3 Nov 2026",
-      readout: "Nov 2026 · Two more cloned apps",
-    },
-    {
-      title: "Now: a new product",
-      body: "Sharing and permissions, an overview page and the look of the client's newest product. 55 pull requests merged in five weeks.",
+      title: "Now: the client's newest product",
+      body: "Built sharing and permissions. Made releases wait for database migrations, and stopped pages failing at the connection limit. 55 pull requests in five weeks.",
       when: "Since 6 Nov 2026",
       readout: "Nov 2026 · A new product",
     },
     {
-      title: "Releases that wait for the database",
-      body: "Production now deploys only after the database migrations apply. A failing migration stops the release, and two test merges proved it.",
-      when: "25 Nov 2026",
-      readout: "Nov 2026 · Safer releases",
-    },
-    {
-      title: "Room at the database",
-      body: "Pages were failing at the connection limit. Moved to a pooled connection, cut the connections each server takes and set a time limit on queries.",
-      when: "26 Nov 2026",
-      readout: "Nov 2026 · Database connections",
-    },
-    {
       title: "After hours",
-      body: "A rent tracker with a WhatsApp bot that reads bank-transfer screenshots, a web-novel site, and a website for a wardrobe maker.",
+      body: "A rent tracker with a WhatsApp bot that reads bank-transfer screenshots, a web-novel site, and a wardrobe maker's website.",
       when: "Side projects, 2025 to 2026",
       readout: "After hours · Side projects",
     },
     {
       title: `${PULLS.total} pull requests merged`,
-      body: `Across ten of the client's codebases, plus ${PULLS.reviews} reviews of teammates' work.`,
+      body: `In the client's codebases over two years, plus ${PULLS.reviews} reviews of teammates' work.`,
       when: `Dec 2024 to ${PULLS.asOf}`,
       readout: "Two years · Pull requests merged",
       extra: "tally",
     },
   ] satisfies Omit<Sign, "side" | "lane" | "kind" | "x">[]
-).map((s, i) => ({ ...s, kind: "work" as const, x: DAY1_X + 2.5 + i * ALONG_GAP }));
+).map((s, i) => ({ ...s, kind: "work" as const, x: DAY1_X + ALONG_AT[i] }));
 
 /** Where the challenge path comes out beside the career road: a sign on the road says what it is. */
 const crossroads: Sign = {
@@ -258,7 +241,7 @@ const crossroads: Sign = {
   lane: 0,
   far: true,
   title: "15,000 steps a day, for a year",
-  body: "The yellow path beside you is the challenge. Each bar across it is one day: the longer the bar, the more steps. An outlined bar is a short day. Step across to walk it.",
+  body: "The yellow path is the challenge: one bar a day, longer for more steps, outlined when short of 15,000. Press → or the yellow button to walk it.",
   when: "Day 1 · 18 Aug 2026",
   readout: "18 Aug 2026 · The 15k challenge starts",
 };
@@ -285,12 +268,21 @@ export const signs: Sign[] = [
   ...daySigns.map((s): Sign => ({ ...s, kind: "walk", lane: 1, x: dayX(s.day!), side: 1 })),
 ];
 
+/* Reading the billboards ------------------------------------------------ */
+
+/**
+ * He slows to an ordinary walk as he comes up to a billboard on his own path, for long enough to read it, and
+ * picks his pace up again as it falls behind him. zone: the metres over which the board is read. in, out: the
+ * metres he takes to slow down and to speed up. base, perWord: the seconds a board is given, by its word count.
+ */
+export const READ = { zone: 6, in: 5, out: 1.2, base: 1, perWord: 0.17, slowest: 0.075 };
+
 /* Things on the street between the signs ------------------------------- */
 
 /** Roadside "your speed" signs: they read his speed as he comes up, and the camera on top flashes if he is over the limit. */
 export const SPEED_LIMIT = 50;
-/** The first stands left of the career road; the second right of the yellow path, clear of the signs on both sides. */
-export const RADARS = [FIRST_SIGN + SIGN_GAP + 11, DAY1_X + 2.5 + ALONG_GAP * 5 + 6];
+/** Each stands where he is up to speed for the whole approach: the first right of the career road, the second right of the yellow path. */
+export const RADARS = [FIRST_SIGN + SIGN_GAP + 18, DAY1_X + 116.4];
 /** Puddles on the career road: jump them, or splash through. */
 /** Parked while the first stretch is finished: puddles to jump. */
 export const PUDDLES: number[] = [];

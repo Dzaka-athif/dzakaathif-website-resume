@@ -1,8 +1,8 @@
 import { profile, type SectionId } from "@/content";
 import { SectionContent } from "@/components/SectionContent";
 
-// Reading order for the page version
-const order: SectionId[] = ["personal", "work", "projects", "hobby", "contact"];
+// Reading order for the page version: the work first, because that is what a reader hiring has come for
+const order: SectionId[] = ["work", "projects", "personal", "hobby", "contact"];
 const headings: Record<SectionId, string> = {
   personal: "About me",
   work: "Work",
@@ -13,12 +13,16 @@ const headings: Record<SectionId, string> = {
 
 const link = "underline decoration-2 underline-offset-4 hover:decoration-sign";
 
-/** The whole résumé as one document. Used by /resume and by the overlay on the home page. */
-export function ResumeContent({ footer }: { footer?: React.ReactNode }) {
+/**
+ * The whole résumé as one document. Used by /resume and by the overlay on the home page,
+ * where the walk already has the page's one top heading (over: true).
+ */
+export function ResumeContent({ footer, over }: { footer?: React.ReactNode; over?: boolean }) {
+  const Name = over ? "h2" : "h1";
   return (
     <div className="resume-doc mx-auto w-full max-w-2xl px-5 pb-24 pt-20 sm:pt-24">
       <header>
-        <h1 className="text-4xl font-black leading-none tracking-tight sm:text-5xl">{profile.name}</h1>
+        <Name className="text-4xl font-black leading-none tracking-tight sm:text-5xl">{profile.name}</Name>
         <p className="mt-4 text-lg text-ink-dim">
           {profile.title} at {profile.company}, {profile.location}
         </p>
@@ -38,7 +42,7 @@ export function ResumeContent({ footer }: { footer?: React.ReactNode }) {
         </p>
       </header>
 
-      <div className="mt-16 space-y-16">
+      <div className="mt-12 space-y-14">
         {order.map((id) => (
           <section key={id} id={id} className="scroll-mt-8">
             <h2 className="mb-5 text-2xl font-black tracking-tight">{headings[id]}</h2>

@@ -8,9 +8,11 @@ import { DaysLeft, WalkStreak, daysInclusive } from "@/components/WalkStreak";
 import { SPEED_LIMIT, DAY_GAP, FORK, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, syncedTotal, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
 import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
+import { WalkSound } from "./sound";
 
 /** Metres walked per pixel scrolled. */
 const M_PER_PX = 0.06;
+const CALM_SPEED = 5; // metres a second, the whole way, when the visitor has asked for less motion
 /** Day count shown before the browser works out today's (the page is pre-rendered). */
 const FALLBACK_DAY = 115;
 /** Up walks up the path. Scrolling down still walks forward, as on any page. */
@@ -135,6 +137,13 @@ export function Walk() {
   const onHome = useRef(true);
   // Without WebGL the same content is laid out as a plain page.
   const [flat, setFlat] = useState(false);
+  // Sound is off until asked for
+  const sound = useRef<WalkSound | null>(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const toggleSound = () => {
+    sound.current ??= new WalkSound();
+    setSoundOn(sound.current.toggle());
+  };
 
   useEffect(() => {
     onHome.current = pathname === "/";
@@ -154,7 +163,6 @@ export function Walk() {
     const mount = $(".wk-canvas");
     const intro = $(".wk-intro");
     const finale = $(".wk-finale");
-    const signal = $(".wk-signal");
     const where = $(".wk-where");
     const count = $(".wk-count");
     const youEnd = $(".wk-you-end");
@@ -180,6 +188,9 @@ export function Walk() {
     let speed = 0;
     let run = 0;
     let jumpAt = -1e9;
+    let lastStep = 0;
+    let lastFlash = -1e9;
+    let read = { w: 0, at: -1, pace: 1 };
     let pos = window.scrollY;
     let x = 0;
     let walk = 0;
@@ -224,7 +235,11 @@ export function Walk() {
       // Holding walks at a steady pace from a fractional position, so the stride stays smooth.
       if (hold && onHome.current) {
         const max = document.documentElement.scrollHeight - window.innerHeight;
-        pos = Math.min(max, Math.max(0, pos + (hold * (shift ? RUN_SPEED : WALK_SPEED) * dt) / M_PER_PX));
+        // Walking forward he slows to read each billboard on his path; running, he does not stop to read
+        // With reduced motion there is no run and no change of pace: one gentle speed the whole way
+        const slow = WALK_SPEED * read.pace;
+        const pace = reducedMotion ? CALM_SPEED : shift ? RUN_SPEED : hold > 0 ? WALK_SPEED + (slow - WALK_SPEED) * read.w : WALK_SPEED;
+        pos = Math.min(max, Math.max(0, pos + (hold * pace * dt) / M_PER_PX));
         window.scrollTo(0, pos);
       } else pos = window.scrollY;
       if (pos !== lastPos) {
@@ -246,6 +261,7 @@ export function Walk() {
       laneAt += (lane - laneAt) * (1 - Math.exp(-dt * 9));
       if (Math.abs(lane - laneAt) < 0.002) laneAt = lane;
       const onYellow = laneAt > 0.5 || joined > 0.9;
+      read = scene.reading(x, laneAt > 0.5);
 
       // He runs while Shift is held with a walk key, or when the page is scrolled fast for a while
       if (dt > 0) speed += (Math.abs(x - was) / dt - speed) * Math.min(1, dt * 3);
@@ -256,14 +272,13 @@ export function Walk() {
       const moving = atEnd || Math.abs(target - x) > 0.004 || (now - lastMove < 130 && x > 0 && !atEnd);
       walk += ((moving ? 1 : 0) - walk) * Math.min(1, dt * 10);
 
-      scene.update({ x, now, dt, walk, jumpAt, lane: laneAt, run, pace: reducedMotion ? 0 : speed });
+      scene.update({ x, now, dt, walk, jumpAt, lane: laneAt, run, pace: reducedMotion ? 0 : speed, read: read.w, readAt: read.at });
 
       // The headline is gone within the first few strides, and the first sign takes its place
       const introShow = Math.max(0, Math.min(1, 1 - (x - 0.5) / 1.3));
       intro.style.opacity = introShow.toFixed(3);
       intro.style.transform = `translate3d(0, ${((introShow - 1) * 18).toFixed(1)}px, 0)`;
 
-      signal.classList.toggle("is-walking", walk > 0.5);
       if (laneBtn.hidden === canCross) laneBtn.hidden = !canCross;
       if (laneBtn.dataset.lane !== String(lane)) {
         laneBtn.dataset.lane = String(lane);
@@ -275,11 +290,23 @@ export function Walk() {
         if (atEnd) release();
       }
 
+      // Sound, when it is on: a footfall for each step he takes on the ground, and the camera's shutter
+      const stepNo = Math.floor(x / STEP);
+      if (stepNo !== lastStep) {
+        if (now - jumpAt > 480 && Math.abs(stepNo - lastStep) < 4) sound.current?.step(stepNo % 2 === 0, speed > WALK_SPEED + 6);
+        lastStep = stepNo;
+      }
+      if (scene.flashAt !== lastFlash) {
+        lastFlash = scene.flashAt;
+        sound.current?.click();
+      }
+
       // Readout
-      const you = num.format(Math.floor(x / STEP));
+      const you = num.format(stepNo);
       const day = Math.floor((x - dayX(1)) / DAY_GAP + 1.5);
       let line = `${dateOf(today, narrow)} · Day ${today} of ${YEAR_DAYS}`;
       let mine = "";
+      let mineDay = 0;
       if (onYellow && day >= 1) {
         // On the challenge path: the day he is standing on
         const d = Math.min(day, today);
@@ -287,8 +314,9 @@ export function Walk() {
         line =
           s !== undefined
             ? `Day ${d} · ${dateOf(d, narrow)} · ${num.format(s)} steps${s < GOAL ? " · short day" : ""}`
-            : `Day ${d} · ${dateOf(d, narrow)} · waiting for sync`;
-        mine = num.format(runningTotal[Math.min(d, syncedDays) - 1]);
+            : `Day ${d} · ${dateOf(d, narrow)} · steps not counted yet`;
+        mineDay = Math.min(d, syncedDays);
+        mine = num.format(runningTotal[mineDay - 1]);
       } else if (x > 2.4) {
         // On the career road: the sign he is walking up to
         const next = signs.find((s) => s.lane === 0 && s.x + 0.3 > x);
@@ -297,13 +325,15 @@ export function Walk() {
       text(where, line);
       // His speed, in the units the street's signs use
       const kmh = reducedMotion ? 0 : Math.round(speed * 3.6) * (speed > 0.6 ? 1 : 0);
-      const key = `${you}|${mine}|${onYellow && day > syncedDays}|${kmh}`;
+      const key = `${you}|${mine}|${mineDay}|${kmh}`;
       if (count.dataset.v !== key) {
         count.dataset.v = key;
-        const upTo = onYellow && day > syncedDays ? `Me, to Day ${syncedDays}: ` : "Me: ";
-        // Over the street's limit his speed shows the way the roadside sign shows it
+        // Over the street's limit his speed shows the way the roadside sign shows it. The chip is always there, so
+        // nothing beside it moves when he stops
         const fast = kmh > SPEED_LIMIT ? ' class="is-over"' : "";
-        count.innerHTML = `${kmh ? `<i${fast}>${kmh}<small> km/h</small></i>` : ""}<span>You: ${you} steps</span>${mine ? `<span>${upTo}<b>${mine}</b></span>` : ""}`;
+        const chip = reducedMotion ? "" : `<i${fast}>${kmh}<small> km/h</small></i>`;
+        const unit = you === "1" ? "step" : "steps";
+        count.innerHTML = `${chip}<span>You: ${you} ${unit}</span>${mine ? `<span>Me, by Day ${mineDay}: <b>${mine}</b><em class="wk-wide"> steps</em></span>` : ""}`;
       }
       text(youEnd, you);
     };
@@ -402,6 +432,8 @@ export function Walk() {
 
     return () => {
       dead = true;
+      sound.current?.dispose();
+      sound.current = null;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -439,6 +471,17 @@ export function Walk() {
             <a className="wk-opt" href={profile.links.github} target="_blank" rel="noreferrer">
               GitHub
             </a>
+            <button className="wk-sound" type="button" aria-pressed={soundOn} aria-label="Sound" onClick={toggleSound}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor" />
+                {soundOn ? (
+                  <path d="M11 5.5q2 2.5 0 5M12.8 3.5q3.4 4.5 0 9" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                ) : (
+                  <path d="M11 6l4 4M15 6l-4 4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                )}
+              </svg>
+              <span className="wk-wide">Sound {soundOn ? "on" : "off"}</span>
+            </button>
             <Link href="/resume" scroll={false}>
               Skip the walk: résumé
             </Link>
@@ -449,8 +492,8 @@ export function Walk() {
           <section className="wk-intro">
             <h1>I&apos;m Dzaka, a forward deployed engineer in Sydney. I also walk 15,000 steps a day.</h1>
             <p>
-              Walk with me through the work. The <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} /> days so far run on the
-              yellow path beside it.
+              Walk with me through the work. Past the crossing, a yellow path carries the{" "}
+              <WalkStreak since={WALK_START} fallback={FALLBACK_DAY} /> days so far.
             </p>
             <p className="wk-keys">
               <svg viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -498,17 +541,6 @@ export function Walk() {
             </div>
           </section>
         </main>
-
-        <div className="wk-signal" aria-hidden>
-          <svg className="wk-wait" viewBox="0 0 24 24">
-            <circle cx="12" cy="4.6" r="2.5" />
-            <path d="M12 9.2v6.2M9.6 21v-5.6h4.8V21M8.2 14.4V10h7.6v4.4" />
-          </svg>
-          <svg className="wk-go" viewBox="0 0 24 24">
-            <circle cx="13" cy="4.6" r="2.5" />
-            <path d="M12.6 9.2 11.8 15l3.4 6M11.8 15l-3.6 5.6M8 13l2.2-3.4 4.4.8 2.6 2.6" />
-          </svg>
-        </div>
 
         <button className="wk-lanebtn" type="button" hidden>
           Walk the yellow path →
