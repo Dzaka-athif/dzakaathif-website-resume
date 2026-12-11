@@ -1,7 +1,7 @@
 // The walk: step data and the signs along the street.
 // Distances are metres along the footpath (the 3D scene uses the same units).
 
-import { personal } from "@/content";
+import { personal, work } from "@/content";
 
 /** Day 1 of the challenge, Sydney time. */
 export const WALK_START = "2026-08-18";
@@ -188,6 +188,9 @@ const workSigns: Board[] = [
   {
     title: "Joined Lyra",
     art: "grid",
+    image: "/proof/lyra-landing.jpg",
+    imageAlt: "Lyra's landing page: Work with top 1% FDEs, over a line drawing of the Sydney skyline",
+    links: [{ label: "Lyra's website", href: work.find((e) => e.title === "Lyra")!.link! }],
     body: "Lyra places engineers inside startups. I got in after a three-week trial, where I built an Airtable clone.",
     when: "Dec 2024",
   },

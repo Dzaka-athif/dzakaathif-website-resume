@@ -91,6 +91,7 @@ export const sections: Section[] = [
 export const work: Entry[] = [
   {
     title: "Lyra",
+    link: "https://lyratechnologies.com.au/",
     role: "Forward Deployed Engineer",
     period: "Dec 2024 to now",
     tags: ["Leadership", "TypeScript", "Python", "Next.js"],
