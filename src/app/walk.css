@@ -695,12 +695,13 @@ html:has(.wk:not(.is-flat)) body {
 .wk-walkbtn:disabled {
   visibility: hidden;
 }
-/* Beside it once the yellow path is there: step across to it, or back */
+/* Over the walk button and his count once the yellow path is there: step across to it, or back. Its own place, so
+   the route strip never runs under it and the pause coming and going never moves it */
 .wk-lanebtn {
   position: absolute;
   z-index: 6;
-  right: calc(var(--pad) + 11.75rem);
-  bottom: calc(var(--edge) + 0.25rem);
+  right: var(--pad);
+  bottom: calc(var(--edge) + 3.25rem + 0.5rem + 2rem + 0.5rem);
   height: 2.75rem;
   padding: 0 0.9rem;
   border: 3px solid var(--ink);
@@ -885,10 +886,6 @@ html:has(.wk:not(.is-flat)) body {
 .wk.is-waiting .wk-pausebtn {
   display: flex;
 }
-/* The step-across button keeps clear of the pause */
-.wk.is-waiting .wk-lanebtn {
-  right: calc(var(--pad) + var(--walkw, 11rem) + 3.25rem + 0.5rem);
-}
 @media (max-width: 40rem) {
   /* Walking for you, "Stop walking" and "Next board" share one width, so the button does not move between them;
      the words say it without the walker, which leaves his counts their room */
@@ -907,12 +904,23 @@ html:has(.wk:not(.is-flat)) body {
   .wk-pausebtn {
     bottom: var(--stack);
   }
-  /* Waiting at a board, the bar keeps only the board's links, in a row of their own over the buttons */
+  /* Waiting at a board the pause takes the count's place */
   .wk.is-waiting .wk-hud > :not(.wk-links) {
     visibility: hidden;
   }
-  .wk.is-waiting .wk-hud {
-    bottom: calc(var(--stack) + 3.25rem + 0.5rem);
+  /* A board's links have a row of their own over the buttons, the same whether he is walking or waiting, so they
+     never crowd his count and a thumb finds them where it saw them; each is a full-size target */
+  .wk .wk-links {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.5rem);
+  }
+  .wk .wk-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 0.8rem;
+    border: 3px solid var(--ink);
   }
   .wk.is-waiting .wk-lanebtn {
     right: var(--pad);
@@ -1126,10 +1134,20 @@ html:has(.wk:not(.is-flat)) body {
   border: 2px solid var(--ink);
   line-height: 1.3;
 }
-/* The two ways back off the run, a pair under a word that says where they go */
+/* The two ways back off the run, a pair under a word that says where they go: the word on a line of its own, so
+   it reads as their heading and not as one more button in the row */
 .wk-back {
-  align-self: center;
+  flex-basis: 100%;
+  margin-bottom: -0.25rem;
+  font-size: 0.85rem;
   font-weight: 700;
+}
+/* On a wide screen another go is the plate's own first button, where the eye already is after a fall; the one
+   under the thumb is for phones */
+@media (min-width: 40.01rem) {
+  .wk-againbtn {
+    display: none;
+  }
 }
 @media (max-width: 40rem) {
   .wk {
@@ -1233,11 +1251,6 @@ html:has(.wk:not(.is-flat)) body {
   /* On the run the strip is put away, so after it the button sits at the foot of the screen */
   .wk-againbtn {
     bottom: var(--edge);
-  }
-  .wk .wk-back {
-    flex-basis: 100%;
-    margin-bottom: -0.25rem;
-    font-size: 0.85rem;
   }
   .wk-startbtn {
     background: var(--sign);
@@ -1455,6 +1468,10 @@ html:has(.wk:not(.is-flat)) body {
   margin-left: 0.6rem;
   font-size: 0.8em;
   font-weight: 600;
+}
+/* Under the score plate the bar has nothing left to say */
+.wk:has(.wk-over.is-on) .wk-hud {
+  visibility: hidden;
 }
 /* The plate that ends a run takes the keys when it comes up; it is not itself something to press */
 .wk-over:focus {
@@ -1700,6 +1717,21 @@ button.wk-btn {
   }
   .wk-doors .wk-btn-solid {
     flex-basis: 100%;
+  }
+  /* After a fall, a phone has Run again under the thumb, so in the plate the résumé leads, as at the pad */
+  .wk .wk-again-in {
+    display: none;
+  }
+  .wk .wk-doors .wk-btn.wk-over-resume {
+    flex-basis: 100%;
+    padding: 0 1.1rem;
+    font-size: inherit;
+    background: var(--ink);
+    color: var(--white) !important;
+  }
+  .wk .wk-doors .wk-btn.wk-over-resume:hover {
+    background: var(--sign);
+    color: var(--ink) !important;
   }
 }
 

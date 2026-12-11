@@ -285,7 +285,8 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     const over = $(".wk-over");
     const overTitle = $(".wk-over-title");
     const overBody = $(".wk-over-body");
-    const againBtn = $<HTMLButtonElement>(".wk-over-again");
+    // Run again: in the score plate on a wide screen, under the thumb on a phone
+    const againBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".wk-over-again"));
     const padBtn = $<HTMLButtonElement>(".wk-over-pad");
     const startBtn = $<HTMLButtonElement>(".wk-over-start");
     const playBtn = $<HTMLButtonElement>(".wk-playbtn");
@@ -373,7 +374,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     let laneHopAt = -1e9;
     let lastStep = 0;
     let lastFlash = -1e9;
-    let read = { w: 0, at: -1 };
+    let read = { w: 0, at: -1, near: Infinity };
     // A stop picked on the route strip: he runs there, and steps onto the yellow path if that was the stop
     let travel: { px: number; v: number; lane: 0 | 1 } | null = null;
     let laneDue: 0 | 1 | null = null;
@@ -477,9 +478,10 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         } else pos += Math.sign(d) * step;
         window.scrollTo(0, pos);
       } else if (going && onHome.current) {
-        // Walking on his own he waits at each board for long enough to read it, then walks on
+        // Walking on his own he waits at each board for long enough to read it, then walks on. He waits up close,
+        // where the board is at its largest and still whole, not where he first can read it
         if (read.w < 0.05) waited = -1;
-        else if (auto && read.w > 0.9 && read.at !== waited && signs[read.at]) {
+        else if (auto && read.w > 0.9 && read.near < 2 && read.at !== waited && signs[read.at]) {
           const words = `${signs[read.at].title} ${signs[read.at].body}`.split(/\s+/).length;
           waited = read.at;
           waitFrom = now;
@@ -600,7 +602,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         hopFor,
       });
 
-      // The headline is gone within the first few strides, and the first sign takes its place
+      // The headline is gone within the first few strides, leaving the street and the first board up ahead
       const introShow = Math.max(0, Math.min(1, 1 - (x - 0.5) / 1.3));
       intro.style.opacity = introShow.toFixed(3);
       intro.style.transform = `translate3d(0, ${((introShow - 1) * 18).toFixed(1)}px, 0)`;
@@ -696,8 +698,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         line = next && here && next.block !== here.id ? here.name : (next?.readout ?? `${dateOf(today, narrow)} · Today`);
       }
       text(where, line);
-      // A board with somewhere to see the work itself offers its links while it is in view to be read. The first
-      // board is read beside the intro, before he sets off, so this starts as early as the readout does
+      // A board with somewhere to see the work itself offers its links while it is in view to be read
       const linksTo = (read.w > 0.05 && signs[read.at]?.links) || [];
       links.forEach((a, i) => {
         const to = linksTo[i];
@@ -708,7 +709,8 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         }
       });
       // His speed, in the units the street's signs use
-      const kmh = reducedMotion ? 0 : Math.round(speed * 3.6) * (speed > 0.6 ? 1 : 0);
+      // Waiting at a board he is standing still, whatever the eased figure has still to catch up
+      const kmh = reducedMotion || waiting ? 0 : Math.round(speed * 3.6) * (speed > 0.6 ? 1 : 0);
       const key = `${you}|${mine}|${mineDay}|${kmh}`;
       if (count.dataset.v !== key) {
         count.dataset.v = key;
@@ -1037,6 +1039,8 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
       setAuto(!auto);
     };
     const onPause = () => setAuto(false);
+    // Opening one of a board's links holds him at that board, so it is still there to come back to
+    const onLink = () => setAuto(false);
     const onIntroWalk = () => {
       setAuto(true);
       // Asked before the street is up, he sets off the moment it is
@@ -1092,6 +1096,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     sized.observe(stage);
     btn.addEventListener("click", onBtnClick);
     pauseBtn.addEventListener("click", onPause);
+    links.forEach((a) => a.addEventListener("click", onLink));
     introWalk.addEventListener("click", onIntroWalk);
     phoneGo.addEventListener("click", onIntroWalk);
     btn.addEventListener("contextmenu", noMenu);
@@ -1104,7 +1109,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     playBtn.addEventListener("click", onPlay);
     raceBtn.addEventListener("click", onPlay);
     stopBtn.addEventListener("click", onStop);
-    againBtn.addEventListener("click", onAgain);
+    againBtns.forEach((b) => b.addEventListener("click", onAgain));
     padBtn.addEventListener("click", onPad);
     startBtn.addEventListener("click", onStart);
 
@@ -1187,6 +1192,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
       cancelAnimationFrame(sizing);
       btn.removeEventListener("click", onBtnClick);
       pauseBtn.removeEventListener("click", onPause);
+      links.forEach((a) => a.removeEventListener("click", onLink));
       introWalk.removeEventListener("click", onIntroWalk);
       phoneGo.removeEventListener("click", onIntroWalk);
       btn.removeEventListener("contextmenu", noMenu);
@@ -1201,7 +1207,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
       playBtn.removeEventListener("click", onPlay);
       raceBtn.removeEventListener("click", onPlay);
       stopBtn.removeEventListener("click", onStop);
-      againBtn.removeEventListener("click", onAgain);
+      againBtns.forEach((b) => b.removeEventListener("click", onAgain));
       padBtn.removeEventListener("click", onPad);
       startBtn.removeEventListener("click", onStart);
       root.classList.remove("is-game");
@@ -1295,10 +1301,9 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         <button className="wk-racebtn" type="button">
           Got energy left? Race me →
         </button>
-        {/* After a run the same place offers another go */}
+        {/* After a run, on a phone, the same place offers another go */}
         <button className="wk-againbtn wk-over-again" type="button">
           Run again
-          <kbd className="wk-wide">↑</kbd>
         </button>
 
         <nav className="wk-route" aria-label="Parts of the walk">
@@ -1408,7 +1413,13 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
               <p className="wk-over-body" />
             </div>
             <div className="wk-doors">
-              <Link className="wk-btn wk-btn-solid" href="/resume" scroll={false}>
+              {/* Another go is what most want after a fall, so on a wide screen it is the plate's first button, where
+                  the eye already is; a phone has it under the thumb instead */}
+              <button className="wk-btn wk-btn-solid wk-over-again wk-again-in" type="button">
+                Run again
+                <kbd>↑</kbd>
+              </button>
+              <Link className="wk-btn wk-over-resume" href="/resume" scroll={false}>
                 Read the résumé
               </Link>
               <span className="wk-back" aria-hidden>

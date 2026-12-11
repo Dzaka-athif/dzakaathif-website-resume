@@ -483,11 +483,13 @@ export class WalkScene {
 
   /**
    * The billboard on his path that he is close enough to read: how close he is to reading it (0 to 1), which
-   * he looks across at it by and its words sharpen by, and which sign it is.
+   * he looks across at it by and its words sharpen by, which sign it is, and how far he is from the closest
+   * he comes to it.
    */
   reading(x: number, yellow: boolean) {
     let w = 0;
     let at = -1;
+    let near = Infinity;
     this.boards.forEach((b, i) => {
       if (!b || (b.sign.lane === 1) !== yellow) return;
       const to = Math.max(b.exit, 0.3) + 0.2;
@@ -497,9 +499,13 @@ export class WalkScene {
       if (v > w) {
         w = v;
         at = i;
+        // Over the path, on a phone, a board fills the frame as soon as it can be read; coming any closer takes its top
+        // under the header, so there it counts as close as it gets from the start
+        near = this.overhead ? 0 : d - to;
       }
     });
-    return { w, at };
+    // near: metres short of the closest he comes while it is still whole in the frame, where it is at its largest
+    return { w, at, near };
   }
 
   /* Building the street ------------------------------------------- */

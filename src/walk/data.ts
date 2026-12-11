@@ -42,8 +42,11 @@ export const DAY_GAP = 2.2;
  */
 export const WALK_SPEED = 13;
 export const RUN_SPEED = 36;
-/** The career signs before the crossing: where the first stands, and how far apart they are. */
-const FIRST_SIGN = 8;
+/**
+ * The career signs before the crossing: where the first stands, and how far apart they are. The first stands well
+ * clear of the start, past where the intro has gone, so it is come up to and stopped at like every other board.
+ */
+const FIRST_SIGN = 22;
 const SIGN_GAP = 34; // far enough apart that he is up to speed for a couple of seconds between two
 /** Each block of the street after the first starts this much farther on, for the corner and its street sign. */
 const BLOCK_GAP = 14;
@@ -165,13 +168,13 @@ type Board = Omit<Sign, "side" | "lane" | "kind" | "x" | "block" | "readout">;
 
 /** The career road before the crossing, block by block. */
 const workSigns: Board[] = [
-  // University: the thesis first, beside the intro, where the night and the car that passes go with it
+  // University: the thesis first, where the night and the car that passes go with it
   {
     title: "Honours thesis",
     art: "taillights",
     body: "My thesis could tell a car's make and model at night from its taillights. Simple models (KNN, SVM) matched ResNet50 and VGG16 with far less compute.",
     when: "Feb to Nov 2024",
-    links: [{ label: "Read it", href: personal.education.thesisPdf }],
+    links: [{ label: "Read my thesis", href: personal.education.thesisPdf }],
   },
   {
     title: "First Class Honours",
