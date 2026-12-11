@@ -1,7 +1,7 @@
 // The walk: step data and the signs along the street.
 // Distances are metres along the footpath (the 3D scene uses the same units).
 
-import { personal, work } from "@/content";
+import { personal, projects, work } from "@/content";
 
 /** Day 1 of the challenge, Sydney time. */
 export const WALK_START = "2026-08-18";
@@ -204,6 +204,9 @@ const workSigns: Board[] = [
   {
     title: "Chakra Labs",
     art: "lab",
+    image: "/proof/chakra-landing.jpg",
+    imageAlt: "Chakra's landing page: Task factories for useful intelligence",
+    links: [{ label: "Chakra's website", href: work.find((e) => e.title === "Chakra Labs")!.link! }],
     body: "My client through Lyra since Dec 2024. They're a research lab building the environments, tasks and benchmarks that AI agents are trained and tested on.",
     when: "Dec 2024 to now",
   },
@@ -256,6 +259,10 @@ const alongSigns: Board[] = [
   {
     title: "Rent tracker with a WhatsApp bot",
     art: "whatsapp",
+    // The renters' names are covered in the picture; the live page is linked as it is
+    image: "/proof/rent-tracker.jpg",
+    imageAlt: "The rent tracker's status page: money owed and collected this month, and each renter's room, status and last eight weeks, with the names covered",
+    links: [{ label: "The status page", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.link! }],
     body: "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
     when: "Side project, Nov 2026",
   },

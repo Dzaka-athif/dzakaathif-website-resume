@@ -14,22 +14,26 @@ function Tags({ tags }: { tags?: string[] }) {
   );
 }
 
+/** A web address as people say it: no https://, no www., no trailing slash. */
+const siteName = (href: string) => href.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+
+/** An entry's link is written out under its role, not hidden in its title: on screen it reads as a link, and on paper it
+ *  still says where it goes. */
 function EntryCard({ entry }: { entry: Entry }) {
   return (
     <article className="pixel-box bg-night-2/80 p-4 font-read">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-[17px] font-semibold leading-snug text-ink">
-          {entry.link ? (
-            <a href={entry.link} target="_blank" rel="noreferrer" className="underline decoration-2 underline-offset-4">
-              {entry.title}
-            </a>
-          ) : (
-            entry.title
-          )}
-        </h3>
+        <h3 className="text-[17px] font-semibold leading-snug text-ink">{entry.title}</h3>
         <span className="text-[13px] text-ink-dim">{entry.period}</span>
       </header>
       {entry.role && <p className="mt-0.5 text-[15px] font-medium text-gold">{entry.role}</p>}
+      {entry.link && (
+        <p className="mt-1 text-[14px] font-semibold [overflow-wrap:anywhere]">
+          <a className="underline decoration-2 underline-offset-4" href={entry.link} target="_blank" rel="noreferrer">
+            {siteName(entry.link)} ↗
+          </a>
+        </p>
+      )}
       {entry.streakSince && (
         <div className="mt-3 flex items-center gap-3 border-2 border-panel-edge bg-night/60 px-3 py-2">
           <span className="font-pixel text-2xl text-gold">

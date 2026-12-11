@@ -103,6 +103,7 @@ export const work: Entry[] = [
   },
   {
     title: "Chakra Labs",
+    link: "https://www.chakra.dev/",
     role: "Software Engineer (contract, via Lyra)",
     period: "Dec 2024 to now",
     tags: ["Next.js", "TypeScript", "Python", "Playwright", "AI agents"],
@@ -131,6 +132,7 @@ export const projects: Entry[] = [
   },
   {
     title: "Rent tracker with a WhatsApp bot",
+    link: "https://www.aidasydney.com.au/sb-management",
     period: "Nov 2026",
     tags: ["Next.js", "TypeScript", "WhatsApp", "Claude"],
     points: [
