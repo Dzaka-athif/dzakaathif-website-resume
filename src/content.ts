@@ -170,7 +170,14 @@ export const personal = {
     school: "University of Sydney",
     degree: "Bachelor of Advanced Computing (Honours), Software Development and Computer Science",
     period: "Feb 2021 to Nov 2024",
+    /** My eQuals share links: the university's own copies, open to anyone with the link and revocable from My eQuals. */
+    proof: [
+      { label: "Testamur", href: "https://www.myequals.net/sharelink/6d22b54b-a97b-4f65-9518-8bf75dad6564/960dadb7-164d-4ae5-84cb-b36e6fc660ec" },
+      { label: "Transcript", href: "https://www.myequals.net/sharelink/c14993cf-dd93-4b72-8483-0dd1bcbfa4e1/6c6aba88-6c7c-4cc1-9271-4fbdb6ef0a7b" },
+    ],
     notes: ["First Class Honours", "Sydney Computing Society (SYNCS)", "Sydney Run Club"],
+    /** The thesis, with my student ID and signature blanked out. */
+    thesisPdf: "/proof/dzaka-athif-honours-thesis.pdf",
     thesis:
       "Honours thesis: recognising a car's make and model at night from its taillight outline. It used simple classical models (KNN, SVM) and matched the accuracy of ResNet50 and VGG16 with far less compute.",
   },

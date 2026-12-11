@@ -450,6 +450,26 @@ html:has(.wk:not(.is-flat)) body {
   font-size: 0.95rem;
   line-height: 1.4;
 }
+.wk-plate .wk-plate-pic {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  margin-top: 0.6rem;
+  border: 3px solid var(--ink);
+}
+.wk-plate .wk-plate-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  font-weight: 700;
+}
+.wk-plate .wk-plate-links a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
 .wk-plate .wk-when {
   margin-top: 0.5rem;
   font-family: var(--mono);
@@ -887,8 +907,12 @@ html:has(.wk:not(.is-flat)) body {
   .wk-pausebtn {
     bottom: var(--stack);
   }
-  .wk.is-waiting .wk-hud {
+  /* Waiting at a board, the bar keeps only the board's links, in a row of their own over the buttons */
+  .wk.is-waiting .wk-hud > :not(.wk-links) {
     visibility: hidden;
+  }
+  .wk.is-waiting .wk-hud {
+    bottom: calc(var(--stack) + 3.25rem + 0.5rem);
   }
   .wk.is-waiting .wk-lanebtn {
     right: var(--pad);
@@ -923,9 +947,14 @@ html:has(.wk:not(.is-flat)) body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.wk-links {
+  display: flex;
+  gap: 0.4rem;
+  margin-right: auto;
+}
 .wk-link {
   pointer-events: auto;
-  margin-right: auto;
+  white-space: nowrap;
   padding: 0.3rem 0.6rem 0.2rem;
   background: var(--sign);
   color: var(--ink) !important;

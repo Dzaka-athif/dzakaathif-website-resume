@@ -120,11 +120,22 @@ function SignPlate({ sign }: { sign: Sign }) {
         <div>
           <h2>{sign.title}</h2>
           <p>{sign.body}</p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- only seen without 3D; the board draws its own copy */}
+          {sign.image && <img className="wk-plate-pic" src={sign.image} alt={sign.imageAlt ?? ""} loading="lazy" />}
           {sign.extra === "chart" && <Chart />}
           {sign.extra === "screen" && <Screen />}
           {sign.extra === "mail" && <Mail />}
           {sign.extra === "tally" && <Tally />}
           <p className="wk-when">{sign.when}</p>
+          {sign.links && (
+            <p className="wk-plate-links">
+              {sign.links.map((l) => (
+                <a key={l.href} href={l.href} target="_blank" rel="noreferrer">
+                  {l.label} ↗
+                </a>
+              ))}
+            </p>
+          )}
         </div>
       </article>
     </li>
@@ -253,7 +264,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     const intro = $(".wk-intro");
     const finale = $(".wk-finale");
     const where = $(".wk-where");
-    const link = $<HTMLAnchorElement>(".wk-link");
+    const links = Array.from(root.querySelectorAll<HTMLAnchorElement>(".wk-link"));
     const count = $(".wk-count");
     const youEnd = $(".wk-you-end");
     const btn = $<HTMLButtonElement>(".wk-walkbtn");
@@ -685,10 +696,17 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         line = next && here && next.block !== here.id ? here.name : (next?.readout ?? `${dateOf(today, narrow)} · Today`);
       }
       text(where, line);
-      // A board with somewhere to see the work itself offers the link while it is read
-      const linkTo = read.w > 0.5 ? signs[read.at]?.href : undefined;
-      if (link.hidden === !!linkTo) link.hidden = !linkTo;
-      if (linkTo && link.getAttribute("href") !== linkTo) link.setAttribute("href", linkTo);
+      // A board with somewhere to see the work itself offers its links while it is in view to be read. The first
+      // board is read beside the intro, before he sets off, so this starts as early as the readout does
+      const linksTo = (read.w > 0.05 && signs[read.at]?.links) || [];
+      links.forEach((a, i) => {
+        const to = linksTo[i];
+        if (a.hidden === !!to) a.hidden = !to;
+        if (to && a.getAttribute("href") !== to.href) {
+          a.setAttribute("href", to.href);
+          a.textContent = `${to.label} ↗`;
+        }
+      });
       // His speed, in the units the street's signs use
       const kmh = reducedMotion ? 0 : Math.round(speed * 3.6) * (speed > 0.6 ? 1 : 0);
       const key = `${you}|${mine}|${mineDay}|${kmh}`;
@@ -1481,9 +1499,14 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
 
         <div className="wk-hud">
           <span className="wk-where">Scroll to walk</span>
-          <a className="wk-link" href="#" target="_blank" rel="noreferrer" hidden>
-            See it ↗
-          </a>
+          <span className="wk-links">
+            <a className="wk-link" href="#" target="_blank" rel="noreferrer" hidden>
+              See it ↗
+            </a>
+            <a className="wk-link" href="#" target="_blank" rel="noreferrer" hidden>
+              See it ↗
+            </a>
+          </span>
           <span className="wk-count" />
         </div>
       </div>

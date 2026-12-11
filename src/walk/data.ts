@@ -1,6 +1,8 @@
 // The walk: step data and the signs along the street.
 // Distances are metres along the footpath (the 3D scene uses the same units).
 
+import { personal } from "@/content";
+
 /** Day 1 of the challenge, Sydney time. */
 export const WALK_START = "2026-08-18";
 export const GOAL = 15_000;
@@ -58,7 +60,7 @@ export const BLOCKS: { id: BlockId; name: string; street: string }[] = [
   { id: "after", name: "After hours", street: "After Hours Ln" },
 ];
 /** How many career signs stand before the crossing, and the block of each in order. */
-const BEFORE: BlockId[] = ["uni", "lyra", "lyra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra"];
+const BEFORE: BlockId[] = ["uni", "uni", "lyra", "lyra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra", "chakra"];
 const signX = (i: number) => FIRST_SIGN + i * SIGN_GAP + BLOCKS.findIndex((b) => b.id === BEFORE[i]) * BLOCK_GAP;
 const LAST_SIGN = signX(BEFORE.length - 1);
 /** The side street he crosses just before Day 1. */
@@ -93,7 +95,7 @@ export const merged = (x: number, end: number) => {
 export const careerZ = (x: number, end: number) => (LANE / 2) * merged(x, end);
 export const yellowZ = (x: number, end: number) => pathZ(x) + (LANE / 2 - pathZ(x)) * merged(x, end);
 /** The team waits at the "Leading a team" sign and walks with him through the Chakra Labs block as far as the crossing. */
-export const CREW = { from: signX(2) + 0.5, to: CROSSING.from - 1 };
+export const CREW = { from: signX(3) + 0.5, to: CROSSING.from - 1 };
 /** The stretch around the thesis sign where it turns to night; the car draws level with him at carPass. */
 /** The walk starts before sunrise and the day breaks over these metres. Cars going his way join after `traffic`. */
 /** first: how dark the page opens; run: how dark the run's nights get, a little short of full dark so what is on the lanes can be seen. */
@@ -129,8 +131,10 @@ export type Sign = {
    * photo. Leave it out until there is one.
    */
   image?: string;
-  /** Where to see the work itself: a live site, a repository, a video. Shown as a link while the board is read. */
-  href?: string;
+  /** What the picture shows, for screen readers and the page without 3D. */
+  imageAlt?: string;
+  /** Where to see the work itself: a live site, a repository, a video. Shown as links while the board is read (two at most). */
+  links?: { label: string; href: string }[];
   /** Wider plate for signs with a small scene in them. */
   wide?: boolean;
   day?: number;
@@ -161,11 +165,20 @@ type Board = Omit<Sign, "side" | "lane" | "kind" | "x" | "block" | "readout">;
 
 /** The career road before the crossing, block by block. */
 const workSigns: Board[] = [
-  // University
+  // University: the thesis first, beside the intro, where the night and the car that passes go with it
+  {
+    title: "Honours thesis",
+    art: "taillights",
+    body: "My thesis could tell a car's make and model at night from its taillights. Simple models (KNN, SVM) matched ResNet50 and VGG16 with far less compute.",
+    when: "Feb to Nov 2024",
+    links: [{ label: "Read it", href: personal.education.thesisPdf }],
+  },
   {
     title: "First Class Honours",
-    art: "taillights",
-    body: "I studied Advanced Computing at the University of Sydney. My thesis could tell a car's make and model at night from its taillights.",
+    image: "/proof/usyd-testamur.jpg",
+    imageAlt: "My testamur: Bachelor of Advanced Computing (Honours), Honours Class I, the University of Sydney",
+    links: personal.education.proof,
+    body: "I studied Advanced Computing at the University of Sydney, majoring in Software Development and Computer Science.",
     when: "2021 to Nov 2024",
   },
   // Lyra
@@ -295,9 +308,12 @@ const daySigns: Omit<Sign, "kind" | "x" | "side" | "lane">[] = [
   },
 ];
 
+/** The two University boards both stand on his right; from Lyra on the boards take turns, right then left. */
+const sideOf = (i: number): 1 | -1 => (Math.max(0, i - 1) % 2 ? -1 : 1);
+
 export const signs: Sign[] = [
   ...workSigns.map(
-    (s, i): Sign => ({ ...s, kind: "work", lane: 0, side: i % 2 ? -1 : 1, x: signX(i), block: BEFORE[i], readout: readoutOf(BEFORE[i], BEFORE, i) }),
+    (s, i): Sign => ({ ...s, kind: "work", lane: 0, side: sideOf(i), x: signX(i), block: BEFORE[i], readout: readoutOf(BEFORE[i], BEFORE, i) }),
   ),
   crossroads,
   // Beside the challenge path the career signs keep to the left of the road, and the challenge's to the right of its path
@@ -335,4 +351,4 @@ export const READ = { zone: 6, in: 5, out: 1.2, slow: 0.2 };
 /** Roadside "your speed" signs: they read his speed as he comes up, and the camera on top flashes if he is over the limit. */
 export const SPEED_LIMIT = 50;
 /** Each stands where he is up to speed for the whole approach: the first right of the career road, the second right of the yellow path. */
-export const RADARS = [signX(1) + 18, DAY1_X + 116.4];
+export const RADARS = [signX(2) + 18, DAY1_X + 116.4];

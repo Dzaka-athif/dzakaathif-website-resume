@@ -91,7 +91,20 @@ export function SectionContent({ id }: { id: SectionId }) {
             <h3 className="text-[17px] font-semibold leading-snug">{personal.education.school}</h3>
             <p className="mt-0.5 text-[15px] font-medium text-gold">{personal.education.degree}</p>
             <p className="text-[13px] text-ink-dim">{personal.education.period}</p>
-            <p className="mt-2 text-[15px] leading-relaxed text-ink/90">{personal.education.thesis}</p>
+            <p className="mt-1.5 flex flex-wrap gap-x-4 text-[14px] font-semibold">
+              {personal.education.proof.map((p) => (
+                <a key={p.href} className="underline decoration-2 underline-offset-4" href={p.href} target="_blank" rel="noreferrer">
+                  {p.label} ↗
+                </a>
+              ))}
+              <span className="font-normal text-ink-dim">verified on My eQuals</span>
+            </p>
+            <p className="mt-2 text-[15px] leading-relaxed text-ink/90">
+              {personal.education.thesis}{" "}
+              <a className="font-semibold underline decoration-2 underline-offset-4" href={personal.education.thesisPdf} target="_blank" rel="noreferrer">
+                Read it ↗
+              </a>
+            </p>
             <Tags tags={personal.education.notes} />
           </div>
           <div className="pixel-box bg-night-2/80 p-4 font-read">
