@@ -3,6 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPixelatedPass } from "three/examples/jsm/postprocessing/RenderPixelatedPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { DitherShader } from "../pixelDither";
 import { matte, type Matte } from "./toon";
 import { Figure } from "./Figure";
@@ -204,6 +205,61 @@ const GradeShader = {
   `,
 };
 
+/** The layer the boards' faces are on as well as the street's, so they can be drawn again by themselves. */
+const FACE_LAYER = 1;
+
+/**
+ * A board beside the path goes over a few metres before he is level with it (never before where "Walk for me" stops to
+ * read it): falling (ms, gathering speed), lying there, then sinking away. Walking back past that point, it rises
+ * out of the ground again.
+ */
+const TOPPLE = { ahead: 3, lie: 1100, sink: 900, rise: 1200 };
+
+/**
+ * The street is drawn at a few screen pixels to each of its own, which is the look, but it turns a board's words to
+ * mush. So after it, the boards' faces are drawn again where they are, at the screen's full resolution: still the
+ * board's own face on the board, at its angle and in its light, and still hidden behind whatever stands in front of
+ * it, because the whole street goes down first as depth alone, at that resolution. The grade and the dither after
+ * it then treat the words like everything else. Only while a board is up and ahead, and only where the street is
+ * pixelated at all.
+ */
+class SharpFaces extends Pass {
+  on = false;
+  private depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+
+  constructor(
+    private scene: THREE.Scene,
+    private camera: THREE.Camera,
+  ) {
+    super();
+    this.needsSwap = false;
+  }
+
+  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
+    if (!this.on) return;
+    const { scene, camera } = this;
+    const auto = renderer.autoClear;
+    const shadows = renderer.shadowMap.autoUpdate;
+    const sky = scene.background;
+    const mask = camera.layers.mask;
+    // Over what is drawn already: no clearing, no sky, and the shadows as they are
+    renderer.autoClear = false;
+    renderer.shadowMap.autoUpdate = false;
+    scene.background = null;
+    renderer.setRenderTarget(read);
+    renderer.clearDepth();
+    scene.overrideMaterial = this.depthOnly;
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    camera.layers.set(FACE_LAYER);
+    renderer.render(scene, camera);
+    camera.layers.mask = mask;
+    scene.background = sky;
+    renderer.shadowMap.autoUpdate = shadows;
+    renderer.autoClear = auto;
+  }
+}
+
 type Ibis = { at: number; group: THREE.Group; wings: THREE.Object3D[]; home: THREE.Vector3; t0: number; gone: boolean };
 type Board = {
   sign: Sign;
@@ -223,6 +279,21 @@ type Board = {
   /** The same, as far as the top of the board staying under the header goes. */
   exitTop: number;
   sink: number;
+  /** Beside the path: when it started to fall (NaN while it stands), whether it has hit the ground, how far over it is. */
+  fellAt: number;
+  /** When it started to rise back out of the ground (NaN unless it is). */
+  riseAt: number;
+  hit: boolean;
+  tilt: number;
+  /** How this fall goes, picked afresh each time it goes over: forwards (1) or back towards him (-1), on the foot of
+   *  which leg (across the board, from its middle), how far it swings round as it falls, and how long it takes. */
+  tip: number;
+  foot: number;
+  turn: number;
+  fallMs: number;
+  /** The crack its top leaves in the paving, made the first time it lands. */
+  crack: THREE.Mesh | null;
+  crackAt: number;
 };
 
 export type WalkSceneOptions = {
@@ -271,6 +342,9 @@ export class WalkScene {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private pixelPass: RenderPixelatedPass;
+  private sharpPass: SharpFaces;
+  /** Screen pixels to each of the street's. */
+  private px = 1;
   private ditherPass: ShaderPass;
   private gradePass: ShaderPass;
   private tone: Tone = { ...TONES.uni, high: [...TONES.uni.high], shadow: [...TONES.uni.shadow] };
@@ -306,6 +380,15 @@ export class WalkScene {
   private born = -1;
   private velS = 0;
   private dust!: THREE.InstancedMesh;
+  /** The dust a falling board throws up: bigger, slower blocks than his feet raise. */
+  private smoke!: THREE.InstancedMesh;
+  private smokes: { at: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; turn: number }[] = [];
+  private smokeNext = 0;
+  private crackMat: THREE.Material | null = null;
+  /** A jolt of the camera when a board lands near him: when, and how hard. */
+  private shake = { at: -1e9, amp: 0 };
+  /** Where he was last frame, to tell a step from a jump along the route. */
+  private boardX = NaN;
   private puffs: { at: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number }[] = [];
   private puffNext = 0;
   private dustRnd = rng(77);
@@ -355,6 +438,8 @@ export class WalkScene {
   private v2 = new THREE.Vector3();
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private q2 = new THREE.Quaternion();
 
   private skyCanvas = document.createElement("canvas");
   private skyTex: THREE.CanvasTexture;
@@ -428,6 +513,7 @@ export class WalkScene {
     this.buildPad();
     this.buildWind();
     this.buildDust();
+    this.buildSmoke();
     this.buildRadars();
     this.buildLap();
     this.buildRunProps();
@@ -472,6 +558,8 @@ export class WalkScene {
     this.composer = new EffectComposer(renderer);
     this.pixelPass = new RenderPixelatedPass(2, this.scene, this.camera, { normalEdgeStrength: 0.15, depthEdgeStrength: 0.75 });
     this.composer.addPass(this.pixelPass);
+    this.sharpPass = new SharpFaces(this.scene, this.camera);
+    this.composer.addPass(this.sharpPass);
     this.composer.addPass(new OutputPass());
     this.gradePass = new ShaderPass(GradeShader);
     this.composer.addPass(this.gradePass);
@@ -506,6 +594,24 @@ export class WalkScene {
     });
     // near: metres short of the closest he comes while it is still whole in the frame, where it is at its largest
     return { w, at, near };
+  }
+
+  /**
+   * The board whose links to offer: the next one on his path, from a good way off (well before it can be read)
+   * until it has fallen and gone into the ground. One that has fallen and is still going down keeps them until it
+   * has gone, then the next one along takes over.
+   */
+  linking(x: number, yellow: boolean) {
+    let at = -1;
+    let best = Infinity;
+    this.boards.forEach((b, i) => {
+      if (!b || (b.sign.lane === 1) !== yellow || !b.group.visible) return;
+      const d = b.sign.x - x;
+      if (d > 30 || d < -14 || d >= best) return;
+      best = d;
+      at = i;
+    });
+    return at;
   }
 
   /* Building the street ------------------------------------------- */
@@ -980,7 +1086,18 @@ export class WalkScene {
         exit: -2,
         exitTop: 0,
         sink: -1,
+        fellAt: NaN,
+        riseAt: NaN,
+        hit: false,
+        tilt: 0,
+        crack: null,
+        crackAt: 0,
+        tip: 1,
+        foot: 0,
+        turn: 0,
+        fallMs: 620,
       };
+      b.face.layers.enable(FACE_LAYER);
       this.add(group);
       this.boards.push(b);
       this.layoutBoard(b);
@@ -1935,6 +2052,261 @@ export class WalkScene {
     this.dust.instanceMatrix.needsUpdate = true;
   }
 
+  private buildSmoke() {
+    const N = 80;
+    this.smoke = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lambert(0xcfc6b6), N);
+    this.smoke.frustumCulled = false;
+    this.m4.makeScale(0, 0, 0);
+    for (let i = 0; i < N; i++) {
+      this.smokes.push({ at: -1e9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 0, turn: 0 });
+      this.smoke.setMatrixAt(i, this.m4);
+    }
+    this.add(this.smoke);
+  }
+
+  /** Each block of a board's dust swells as it is thrown out, drifts up as it slows, and shrinks away. */
+  private settleSmoke(now: number) {
+    let any = false;
+    this.smokes.forEach((p, i) => {
+      const t = (now - p.at) / 1500;
+      let s = 0;
+      if (t >= 0 && t < 1) {
+        any = true;
+        s = p.s * smooth(0, 0.12, t) * (1 - smooth(0.35, 1, t));
+      }
+      const k = 1 - (1 - Math.min(Math.max(t, 0), 1)) ** 3;
+      this.v.set(p.x + p.vx * k, p.y + p.vy * k + 0.5 * Math.max(t, 0), p.z + p.vz * k);
+      this.q.setFromAxisAngle(this.v2.set(0, 1, 0), p.turn);
+      this.smoke.setMatrixAt(i, this.m4.compose(this.v, this.q, this.v2.set(s, s, s)));
+    });
+    this.smoke.visible = any;
+    if (any) this.smoke.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * A board goes over a few metres before he reaches it, like a target he has knocked down: it gathers speed, slams
+   * onto the paving in a burst of dust that cracks the stone under its top edge and jolts the camera, lies there a
+   * moment, and sinks away. Beside the path it goes over on its back, away from him. Over the path, on a tall screen,
+   * it goes over on its outer leg and swings round as it falls, so it lands at an angle on the paving beside the path
+   * rather than across it. Arriving by a jump along the route, already past it, or with it lifted out of sight, it is
+   * simply down. Walking back, it rises out of the ground again.
+   */
+  private topple(b: Board, d: number, now: number, dt: number, jumped: boolean, away: number) {
+    // Where it goes over: beside the path, a few metres short of him, but always past the point he stops at to read
+    // it. Over the path he stops to read it well short of there, and it goes just before it would be wider than the
+    // frame and its words would slide under the header.
+    const at = this.overhead ? b.exit + 1.2 : Math.min(TOPPLE.ahead, Math.max(b.exit, 0.3) + 0.2 - 0.8);
+    const top = b.cy + (b.w * b.aspect) / 2;
+    const quiet = jumped || away > 0.5;
+    if (Number.isNaN(b.fellAt)) {
+      if (d <= at) {
+        this.pickFall(b);
+        const still = quiet || d < at - 3;
+        b.fellAt = still ? now - 1e5 : now;
+        b.riseAt = NaN;
+        b.hit = still;
+        if (still) this.cracked(b, now - 1e5);
+      }
+    } else if (d > at + 1.5) {
+      // Gone into the ground, it comes back up out of it; caught still falling, it just tips back up
+      const sunk = now - b.fellAt > b.fallMs + TOPPLE.lie;
+      b.fellAt = NaN;
+      b.hit = false;
+      if (b.crack) b.crack.visible = false;
+      if (sunk) {
+        b.tilt = 0;
+        b.riseAt = quiet ? NaN : now;
+        if (!quiet) this.risen(b, now);
+      }
+    }
+    let under = 0;
+    let lift = 0;
+    let landing = false;
+    if (Number.isNaN(b.fellAt)) {
+      b.tilt = Math.max(0, b.tilt - dt / 0.45);
+      const t = now - b.riseAt;
+      if (t >= 0 && t < TOPPLE.rise) {
+        // Pushing up out of the paving, overshooting a touch and settling back down onto its feet
+        const p = t / TOPPLE.rise;
+        const up = smooth(0, 0.8, p) + 0.05 * Math.sin(Math.PI * smooth(0.55, 1, p));
+        lift = -(top + 0.3) * (1 - up);
+      }
+    } else {
+      const t = now - b.fellAt;
+      b.tilt = Math.min(1, (t / b.fallMs) ** 2);
+      if (!b.hit && t >= b.fallMs) {
+        b.hit = true;
+        landing = true;
+      }
+      under = smooth(b.fallMs + TOPPLE.lie, b.fallMs + TOPPLE.lie + TOPPLE.sink, t);
+    }
+    // Hitting the ground it bounces a touch before it settles
+    const bounce = b.hit ? 0.06 * Math.max(0, Math.sin((now - b.fellAt - b.fallMs) / 70)) * (1 - smooth(b.fallMs, b.fallMs + 260, now - b.fellAt)) : 0;
+    b.sink = b.tilt;
+    b.group.visible = under < 1 && away < 1;
+    this.pose(b, b.tilt - bounce, -0.5 * under + lift + away * away * 9);
+    if (landing) this.landed(b, now);
+    if (b.crack?.visible) b.crack.scale.y = b.w * (0.55 + 0.45 * smooth(0, 140, now - b.crackAt));
+  }
+
+  /**
+   * No two go over quite alike. Beside the path one goes over on its back away from him or on its face towards him,
+   * twisting as it goes, always outwards, away from the path. Over the path one goes over forwards, never back onto
+   * him, on its left leg or its right, and swings round on it onto the paving that side.
+   */
+  private pickFall(b: Board) {
+    const r = this.dustRnd;
+    b.fallMs = 500 + 260 * r();
+    if (this.overhead) {
+      const leg = b.posts[r() < 0.5 ? 0 : 1].position.z;
+      const out = Math.sign(leg) || 1;
+      b.tip = 1;
+      b.foot = leg;
+      b.turn = -out * (0.6 + 0.55 * r());
+    } else {
+      const out = b.sign.side < 0 ? -1 : 1;
+      b.tip = r() < 0.5 ? 1 : -1;
+      // On its outer leg, so the twist carries it out over the paving, not in across the path
+      b.foot = (out * b.w) / 2;
+      b.turn = -out * b.tip * (r() < 0.25 ? 0 : 0.2 + 0.5 * r());
+    }
+  }
+
+  /** Stand the board, or tip it over by `tilt` (0 to 1) on its foot, swinging round with it, `y` above the ground. */
+  private pose(b: Board, tilt: number, y: number) {
+    this.e.set(0, b.turn * Math.sqrt(Math.max(0, tilt)), -b.tip * tilt * (Math.PI / 2 - 0.02), "YXZ");
+    b.group.quaternion.setFromEuler(this.e);
+    // Turned about its foot, not its middle: the foot stays where it stands
+    this.v.set(0, 0, b.foot).applyQuaternion(b.group.quaternion);
+    b.group.position.set(b.sign.x - this.v.x, y - this.v.y, b.cz + b.foot - this.v.z);
+  }
+
+  /** Where a point on the board (across it, up it, from its middle at the ground) lies once it has gone over. */
+  private flat(b: Board, up: number, across: number, out = new THREE.Vector3()) {
+    this.e.set(0, b.turn, -b.tip * (Math.PI / 2 - 0.02), "YXZ");
+    this.q2.setFromEuler(this.e);
+    out.set(0, up, across - b.foot).applyQuaternion(this.q2);
+    return out.set(out.x + b.sign.x, out.y, out.z + b.cz + b.foot);
+  }
+
+  /** As a board breaks back up through the paving, dust and grit kick out from round its feet. */
+  private risen(b: Board, now: number) {
+    const r = this.dustRnd;
+    for (let i = 0; i < 24; i++) {
+      const z = b.cz + (r() - 0.5) * (b.w + 0.4);
+      const side = r() < 0.5 ? -1 : 1;
+      Object.assign(this.smokes[this.smokeNext++ % this.smokes.length], {
+        at: now + 60 + 160 * r(),
+        x: b.sign.x + side * 0.25,
+        y: 0.1,
+        z,
+        vx: side * (0.6 + 1.2 * r()),
+        vy: 0.4 + 0.8 * r(),
+        vz: (z - b.cz) * 0.4 + (r() - 0.5) * 0.6,
+        s: 0.16 + 0.22 * r(),
+        turn: r() * Math.PI,
+      });
+    }
+  }
+
+  /** The moment a board hits the paving. */
+  private landed(b: Board, now: number) {
+    const top = b.cy + (b.w * b.aspect) / 2;
+    const r = this.dustRnd;
+    this.cracked(b, now);
+    const mid = this.flat(b, top * 0.55, 0);
+    const at = new THREE.Vector3();
+    // Out from the middle of where it lies, along the ground
+    const puff = (speed: number, s: number) => {
+      const ox = at.x - mid.x;
+      const oz = at.z - mid.z;
+      const n = Math.hypot(ox, oz) || 1;
+      Object.assign(this.smokes[this.smokeNext++ % this.smokes.length], {
+        at: now - 40 * r(),
+        x: at.x,
+        y: 0.15,
+        z: at.z,
+        vx: (ox / n) * speed + (r() - 0.5) * 0.6,
+        vy: 0.3 + 0.7 * r(),
+        vz: (oz / n) * speed + (r() - 0.5) * 0.6,
+        s,
+        turn: r() * Math.PI,
+      });
+    };
+    // Dust bursts from under its top edge, where it hits hardest, and puffs out along both long sides
+    for (let i = 0; i < 30; i++) {
+      this.flat(b, top + 0.1, (r() - 0.5) * b.w, at);
+      puff(1 + 1.8 * r(), 0.22 + 0.26 * r());
+    }
+    for (let i = 0; i < 26; i++) {
+      this.flat(b, 0.4 + r() * (top - 0.4), (i % 2 ? 1 : -1) * (b.w / 2 + 0.1), at);
+      puff(1.1 + 1.5 * r(), 0.16 + 0.2 * r());
+    }
+    if (!this.opts.reducedMotion) {
+      this.flat(b, top, 0, at);
+      const far = Math.hypot(at.x - this.camera.position.x, at.z - this.camera.position.z);
+      this.shake = { at: now, amp: 0.16 * clamp(1.4 - far / 18, 0.25, 1) };
+    }
+  }
+
+  /** A crack in the paving under where the board's top edge came down. */
+  private cracked(b: Board, at: number) {
+    if (!b.crack) {
+      // Without mipmaps: averaged down, a thin crack fades under the cut-out and is gone at any distance
+      const map = (tex: THREE.Texture) => {
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.NearestFilter;
+        return tex;
+      };
+      this.crackMat ??= lambert(0xffffff, {
+        map: map(
+          this.canvasTexture(64, (c) => {
+            const r = rng(11);
+            c.clearRect(0, 0, 64, 64);
+            // One crack running the length of the edge, with short branches off it, and chips knocked out along it
+            const line = (x0: number, y0: number, steps: number, dx: number, dy: number, w: number) => {
+              let x = x0;
+              let y = y0;
+              for (let i = 0; i < steps; i++) {
+                c.fillStyle = "rgba(40,34,30,0.95)";
+                c.fillRect(Math.round(x), Math.round(y), w, w);
+                c.fillStyle = "rgba(255,250,240,0.55)";
+                c.fillRect(Math.round(x) + w, Math.round(y), 1, w);
+                x += dx + (r() - 0.5) * 1.6;
+                y += dy;
+              }
+            };
+            line(30, 1, 62, 0, 1, 3);
+            for (let i = 0; i < 7; i++) {
+              const y = 6 + r() * 52;
+              const dir = r() < 0.5 ? -1 : 1;
+              line(31, y, 6 + r() * 10, dir * (0.9 + r()), (r() - 0.5) * 1.4, 2);
+            }
+            c.fillStyle = "rgba(40,34,30,0.85)";
+            for (let i = 0; i < 10; i++) c.fillRect(24 + r() * 16, r() * 62, 2, 2);
+          }),
+        ),
+        transparent: true,
+        alphaTest: 0.4,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      b.crack = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.crackMat);
+      b.crack.receiveShadow = true;
+      this.add(b.crack);
+    }
+    // Along the line its top edge came down on, however it lies
+    const top = b.cy + (b.w * b.aspect) / 2;
+    const p = this.flat(b, top - 0.05, 0);
+    const edge = this.flat(b, top - 0.05, 1).sub(p);
+    b.crack.position.set(p.x, 0.01, p.z);
+    b.crack.rotation.set(-Math.PI / 2, Math.atan2(edge.x, edge.z), 0, "YXZ");
+    b.crack.scale.set(1.1, b.w, 1);
+    b.crack.visible = true;
+    b.crackAt = at;
+  }
+
   private buildWind() {
     const rnd = rng(5);
     const N = 20;
@@ -2109,6 +2481,7 @@ export class WalkScene {
     // About 400 art pixels tall, so the pixels are the same size on a laptop and a big screen. A phone already has
     // few pixels across, and the boards have to stay readable on it.
     const px = width < 640 ? 1 : clamp(Math.round(height / 420), 2, 3);
+    this.px = px;
     this.pixelPass.setPixelSize(px);
     this.ditherPass.uniforms.pixelSize.value = px;
 
@@ -2247,10 +2620,13 @@ export class WalkScene {
     const wide = clamp((this.halfView - 0.3) / 0.25, 0, 1);
     const swing = this.see * lerp(0.62, 0.3, wide);
     const pan = this.see * wide;
+    // A board landing near him jolts the camera: a few quick, fading shudders
+    const jt = now - this.shake.at;
+    const jolt = jt < 600 ? this.shake.amp * Math.exp(-jt / 140) : 0;
     camera.position.set(
       x - rig.back * Math.cos(swing) - lag + 3.2 * open,
-      rig.cy - 0.35 * this.gust - 1.1 * open,
-      camZ - rig.back * Math.sin(swing) - 2 * pan,
+      rig.cy - 0.35 * this.gust - 1.1 * open + jolt * Math.sin(jt * 0.075),
+      camZ - rig.back * Math.sin(swing) - 2 * pan + 0.6 * jolt * Math.sin(jt * 0.11 + 1.3),
     );
     camera.lookAt(x + rig.ahead * Math.cos(swing) - lag * 0.4, rig.ty + 0.8 * this.see, camZ + rig.ahead * Math.sin(swing) + 6.5 * pan);
     camera.updateMatrixWorld();
@@ -2270,33 +2646,31 @@ export class WalkScene {
     (g.shadow.value as THREE.Vector3).set(...tone.shadow);
     g.sat.value = tone.sat;
 
-    // A board he has passed takes its words with it: beside the path it drops into the ground, over the path it lifts away
+    // A board he has passed falls over (see topple). Over the path, on a tall screen, only the boards over the path he
+    // is on are up: the others are lifted out of sight
+    const jumped = Math.abs(x - this.boardX) > 3;
     for (const b of this.boards) {
       if (!b) continue;
       const d = b.sign.x - x;
-      let sink: number;
+      let away = 0;
       if (this.overhead) {
-        // Only the boards over the path he is on are up, and one lifts away before it is wider than the frame
+        // Where it would grow wider than the frame
         if (d < 24 && d > -3) b.exit = Math.max(-1.4, (Math.abs(b.cz - camZ) + b.w / 2 + 0.15) / this.halfView - this.rigWalk.back);
-        sink = Math.max(smooth(b.exit + 1.2, b.exit, d), smooth(0.15, 0.85, Math.abs(f.lane - b.sign.lane)));
+        away = smooth(0.15, 0.85, Math.abs(f.lane - b.sign.lane));
         // The first board would hang behind the opening words, so it comes down as he sets off and they clear
-        if (b === this.boards[0]) sink = Math.max(sink, 1 - smooth(0.6, 2.4, x));
-      } else {
-        // Beside the path a board drops flat on its back as he passes, like a target he has knocked over, so nothing
-        // he has read stands between him and the camera. It goes while it is still whole in the frame: a tall one
-        // before its top reaches the header, and one across the other path before its far edge reaches the side.
-        if (d < 24 && d > -4) {
-          const reach = Math.abs(b.cz - camZ) + b.w / 2 + 0.25;
-          b.exit = Math.max(0.6, b.exitTop, reach / (this.halfView * 0.95) - rig.back);
-        }
-        sink = smooth(b.exit, b.exit - 2.4, d);
+        if (b === this.boards[0]) away = Math.max(away, 1 - smooth(0.6, 2.4, x));
+      } else if (d < 24 && d > -4) {
+        // Where it would no longer be whole in the frame: a tall one with its top under the header, one across the
+        // other path with its far edge past the side. "Walk for me" stops short of this to read it.
+        const reach = Math.abs(b.cz - camZ) + b.w / 2 + 0.25;
+        b.exit = Math.max(0.6, b.exitTop, reach / (this.halfView * 0.95) - rig.back);
       }
-      if (sink === b.sink) continue;
-      b.sink = sink;
-      b.group.visible = sink < 1;
-      b.group.position.y = this.overhead ? sink * sink * 9 : 0;
-      b.group.rotation.z = this.overhead ? 0 : -sink * sink * (Math.PI / 2 - 0.02);
+      this.topple(b, d, now, f.dt, jumped, away);
     }
+    this.boardX = x;
+    this.settleSmoke(now);
+    // The words are drawn sharp only while a board is up somewhere ahead, and only where the street is pixelated
+    this.sharpPass.on = this.px > 1 && this.boards.some((b) => b?.group.visible && b.sign.x - x < 70 && b.sign.x - x > -8);
 
     // He covers far more ground than his legs could: a footfall every 2.4 m at a walk, more at a run. On the pad he walks on the spot.
     const onPad = atEnd;

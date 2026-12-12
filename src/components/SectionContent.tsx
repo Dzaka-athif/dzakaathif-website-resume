@@ -27,13 +27,13 @@ function EntryCard({ entry }: { entry: Entry }) {
         <span className="text-[13px] text-ink-dim">{entry.period}</span>
       </header>
       {entry.role && <p className="mt-0.5 text-[15px] font-medium text-gold">{entry.role}</p>}
-      {entry.link && (
-        <p className="mt-1 text-[14px] font-semibold [overflow-wrap:anywhere]">
-          <a className="underline decoration-2 underline-offset-4" href={entry.link} target="_blank" rel="noreferrer">
-            {siteName(entry.link)} ↗
+      {[entry.link, entry.code].filter(Boolean).map((href) => (
+        <p key={href} className="mt-1 text-[14px] font-semibold [overflow-wrap:anywhere]">
+          <a className="underline decoration-2 underline-offset-4" href={href} target="_blank" rel="noreferrer">
+            {siteName(href!)} ↗
           </a>
         </p>
-      )}
+      ))}
       {entry.streakSince && (
         <div className="mt-3 flex items-center gap-3 border-2 border-panel-edge bg-night/60 px-3 py-2">
           <span className="font-pixel text-2xl text-gold">

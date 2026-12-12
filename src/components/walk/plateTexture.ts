@@ -9,6 +9,8 @@ import { ART_H, drawArt, imageHeight } from "./boardArt";
 
 /** Canvas pixels across an ordinary board; a wide one is wider in proportion. */
 export const PLATE_W = 560;
+/** The plate is painted at this many canvas pixels to each of its own, so its words stay sharp up close on a big screen. */
+export const PLATE_SCALE = 2;
 const WIDE_W = 632;
 
 const INK = "#202020";
@@ -214,9 +216,11 @@ export function drawPlate(sign: Sign, fonts: PlateFonts, images?: Map<string, HT
   blocks.push(text(sign.when, `500 24px ${fonts.mono}`, 30, soft, 14));
 
   const inner = blocks.reduce((sum, b) => sum + b.gap + b.h, 0);
-  cv.width = W;
-  cv.height = Math.ceil(2 * (MARGIN + LINE) + PAD_TOP + inner + PAD_BOTTOM);
-  const H = cv.height;
+  const H = Math.ceil(2 * (MARGIN + LINE) + PAD_TOP + inner + PAD_BOTTOM);
+  // Sizing the canvas resets its drawing state, so the scale goes on after
+  cv.width = W * PLATE_SCALE;
+  cv.height = H * PLATE_SCALE;
+  c.scale(PLATE_SCALE, PLATE_SCALE);
 
   // Paper, the ink line set in from the edge, and stepped corners
   c.fillStyle = walk ? YELLOW : WHITE;

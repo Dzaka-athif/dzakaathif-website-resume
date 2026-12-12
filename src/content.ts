@@ -21,6 +21,8 @@ export type Entry = {
   tags?: string[];
   points: string[];
   link?: string;
+  /** The code, when the link above is the thing itself rather than its repo. */
+  code?: string;
   /** Live day count (both ends included) from this date, e.g. a daily habit. */
   streakSince?: string;
   streakLabel?: string;
@@ -133,6 +135,7 @@ export const projects: Entry[] = [
   {
     title: "Rent tracker with a WhatsApp bot",
     link: "https://www.aidasydney.com.au/sb-management",
+    code: "https://github.com/Dzaka-athif/sb-management-app",
     period: "Nov 2026",
     tags: ["Next.js", "TypeScript", "WhatsApp", "Claude"],
     points: [

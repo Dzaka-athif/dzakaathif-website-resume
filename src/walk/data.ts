@@ -259,10 +259,13 @@ const alongSigns: Board[] = [
   {
     title: "Rent tracker with a WhatsApp bot",
     art: "whatsapp",
-    // The renters' names are covered in the picture; the live page is linked as it is
+    // The renters' names are covered in the picture; the live page is linked as it is, and the code (cleaned of real names)
     image: "/proof/rent-tracker.jpg",
     imageAlt: "The rent tracker's status page: money owed and collected this month, and each renter's room, status and last eight weeks, with the names covered",
-    links: [{ label: "The status page", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.link! }],
+    links: [
+      { label: "The status page", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.link! },
+      { label: "The code", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.code! },
+    ],
     body: "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
     when: "Side project, Nov 2026",
   },

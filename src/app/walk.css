@@ -908,12 +908,17 @@ html:has(.wk:not(.is-flat)) body {
   .wk.is-waiting .wk-hud > :not(.wk-links) {
     visibility: hidden;
   }
-  /* A board's links have a row of their own over the buttons, the same whether he is walking or waiting, so they
-     never crowd his count and a thumb finds them where it saw them; each is a full-size target */
+  /* A board's links have a row of their own over the buttons and over the lane button beside them, the same whether he
+     is walking or waiting, so they never crowd his count or hide behind the lane button however many there are, and a
+     thumb finds them where it saw them; each is a full-size target, and a set too long for one row wraps upward */
   .wk .wk-links {
     position: absolute;
     left: 0;
-    bottom: calc(100% + 0.5rem);
+    bottom: calc(100% + 0.5rem + 2.75rem + 0.5rem);
+    /* The count it sits on is narrower than the screen, so the row is sized by the screen */
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--pad));
+    flex-wrap: wrap;
   }
   .wk .wk-link {
     display: inline-flex;

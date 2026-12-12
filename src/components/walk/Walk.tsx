@@ -9,7 +9,7 @@ import { ResumeOverlay } from "@/components/ResumeOverlay";
 import { PrintButton } from "@/components/PrintButton";
 import { BLOCKS, blockStart, SPEED_LIMIT, DAY_GAP, FORK, READ, RUN_SPEED, WALK_SPEED, GOAL, PLATFORM_PULLS, PULLS, STEP, WALK_START, YEAR_DAYS, dayX, merged, runningTotal, signs, steps, syncedDays, type Sign } from "@/walk/data";
 import type { WalkScene } from "./WalkScene";
-import { PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
+import { PLATE_SCALE, PLATE_W, drawPlate, loadPlateFonts } from "./plateTexture";
 import { FALL, PAST, RUN, bestRun, course, hit, paceAt, saveBest, type Hit } from "./run";
 import { WalkSound } from "./sound";
 
@@ -375,6 +375,8 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     let lastStep = 0;
     let lastFlash = -1e9;
     let read = { w: 0, at: -1, near: Infinity };
+    // The board whose links are on offer: on for longer than it is read, see WalkScene.linking
+    let linkAt = -1;
     // A stop picked on the route strip: he runs there, and steps onto the yellow path if that was the stop
     let travel: { px: number; v: number; lane: 0 | 1 } | null = null;
     let laneDue: 0 | 1 | null = null;
@@ -417,7 +419,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
     const images = new Map<string, HTMLImageElement>();
     const paint = () =>
       signs.forEach((s, i) => {
-        if (!plates[i].hidden) scene?.setBoardFace(i, drawPlate(s, fonts, images), PLATE_W);
+        if (!plates[i].hidden) scene?.setBoardFace(i, drawPlate(s, fonts, images), PLATE_W * PLATE_SCALE);
       });
     for (const path of new Set(signs.flatMap((s) => (s.image ? [s.image] : [])))) {
       const img = new Image();
@@ -568,6 +570,7 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
       laneAt = lt >= 1 ? lane : laneFrom + (lane - laneFrom) * smooth(0, 1, lt);
       const onYellow = laneAt > 0.5 || joined > 0.9;
       read = scene.reading(x, laneAt > 0.5);
+      linkAt = scene.linking(x, laneAt > 0.5);
 
       // He runs while Shift is held with a walk key, or when the page is scrolled fast for a while
       if (dt > 0) speed += (Math.abs(x - was) / dt - speed) * Math.min(1, dt * 3);
@@ -698,8 +701,9 @@ export function Walk({ resume }: { resume: React.ReactNode }) {
         line = next && here && next.block !== here.id ? here.name : (next?.readout ?? `${dateOf(today, narrow)} · Today`);
       }
       text(where, line);
-      // A board with somewhere to see the work itself offers its links while it is in view to be read
-      const linksTo = (read.w > 0.05 && signs[read.at]?.links) || [];
+      // A board with somewhere to see the work itself offers its links from well before it can be read until it
+      // has gone into the ground, so they can be seen coming and still caught on the way past
+      const linksTo = (linkAt >= 0 && signs[linkAt]?.links) || [];
       links.forEach((a, i) => {
         const to = linksTo[i];
         if (a.hidden === !!to) a.hidden = !to;
