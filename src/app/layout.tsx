@@ -18,13 +18,13 @@ const overpassMono = Overpass_Mono({
 const description = `${profile.name}: ${profile.title} at ${profile.company}, ${profile.location}. Walk down the street to see my work, with the days of my 15,000-steps-a-day challenge on the path beside it.`;
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://dzakaathif.com"),
+  metadataBase: new URL("https://www.dzakaathif.com"),
   title: `${profile.name} · ${profile.title}`,
   description,
   openGraph: {
     title: `${profile.name} · Walk with me`,
     description,
-    url: "https://dzakaathif.com",
+    url: "https://www.dzakaathif.com",
     type: "website",
   },
 };
