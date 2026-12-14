@@ -259,11 +259,11 @@ const alongSigns: Board[] = [
   {
     title: "Rent tracker with a WhatsApp bot",
     art: "whatsapp",
-    // The renters' names are covered in the picture; the live page is linked as it is, and the code (cleaned of real names)
+    // The picture and the link are the demo, where the renters are made up: the real pages need a login
     image: "/proof/rent-tracker.jpg",
-    imageAlt: "The rent tracker's status page: money owed and collected this month, and each renter's room, status and last eight weeks, with the names covered",
+    imageAlt: "The rent tracker's demo: money owed and collected this month, and each made-up renter's room, last eight weeks and what they owe",
     links: [
-      { label: "The status page", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.link! },
+      { label: "Try the demo", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.link! },
       { label: "The code", href: projects.find((e) => e.title === "Rent tracker with a WhatsApp bot")!.code! },
     ],
     body: "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",

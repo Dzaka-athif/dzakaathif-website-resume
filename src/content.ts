@@ -134,12 +134,12 @@ export const projects: Entry[] = [
   },
   {
     title: "Rent tracker with a WhatsApp bot",
-    link: "https://www.aidasydney.com.au/sb-management",
+    link: "https://www.aidasydney.com.au/demo",
     code: "https://github.com/Dzaka-athif/sb-management-app",
     period: "Nov 2026",
     tags: ["Next.js", "TypeScript", "WhatsApp", "Claude"],
     points: [
-      "Rent tracking for two rental houses: a public status page in Bahasa Indonesia, an admin area, and polite automatic reminders.",
+      "Rent tracking for two rental houses: a status page for each renter in Bahasa Indonesia, an admin area, and polite automatic reminders.",
       "Renters send a screenshot of their bank transfer on WhatsApp, and a bot reads it with Claude and records the payment.",
     ],
   },
